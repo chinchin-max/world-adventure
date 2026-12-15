@@ -1,0 +1,618 @@
+const MAXHP=15;
+const $=id=>document.getElementById(id);
+const KEY="adventure-save", TOTAL=Object.values(P).filter(p=>p.item).length;
+let ctx,speak=false,here="home",last="",bag=[],quest=0,resetAsked=false;
+// quest: 0 ยังไม่เจอยาย, 1 กำลังหา, 2 เจอหวีแล้ว, 3 คืนแล้ว
+
+/* ---------- เสียง (ยกเลิกได้) ---------- */
+const sources=new Set(), timers=new Set();
+function later(fn,ms){const t=setTimeout(()=>{timers.delete(t);fn()},ms);timers.add(t)}
+function stopAll(){
+  timers.forEach(clearTimeout);timers.clear();
+  sources.forEach(s=>{try{s.stop()}catch(e){}});sources.clear();
+}
+function track(s){sources.add(s);s.onended=()=>sources.delete(s)}
+function tone(f,d,at=0,vol=.2,to){
+  if(!ctx)return;
+  const t=ctx.currentTime+at,o=ctx.createOscillator(),g=ctx.createGain();
+  o.frequency.setValueAtTime(f,t);if(to)o.frequency.exponentialRampToValueAtTime(to,t+d);
+  g.gain.setValueAtTime(.001,t);g.gain.exponentialRampToValueAtTime(vol,t+.02);g.gain.exponentialRampToValueAtTime(.001,t+d);
+  o.connect(g).connect(ctx.destination);track(o);o.start(t);o.stop(t+d+.05);
+}
+function noise(freq,d,vol,at=0){
+  const b=ctx.createBuffer(1,ctx.sampleRate*d,ctx.sampleRate),a=b.getChannelData(0);
+  for(let i=0;i<a.length;i++)a[i]=(Math.random()*2-1)*Math.sin(Math.PI*i/a.length);
+  const s=ctx.createBufferSource(),f=ctx.createBiquadFilter(),g=ctx.createGain();
+  s.buffer=b;f.type="lowpass";f.frequency.value=freq;g.gain.value=vol;
+  s.connect(f).connect(g).connect(ctx.destination);track(s);s.start(ctx.currentTime+at);
+}
+const S={
+  home:()=>[0,.5].forEach(a=>tone(520,.4,a,.15)),
+  bird:()=>[0,.2,.4].forEach(a=>tone(2000,.12,a,.07,3200)),
+  cricket:()=>[0,.08,.16,.6,.68,.76].forEach(a=>tone(4200,.05,a,.04)),
+  water:()=>{noise(1800,2.5,.07);for(let i=0;i<18;i++){const f=600+Math.random()*900;tone(f,.07,i*.13+Math.random()*.06,.12,f*1.8)}},
+  drip:()=>[0,.8,1.3].forEach(a=>tone(1400,.15,a,.15,500)),
+  wind:()=>{noise(400,3.2,.15);tone(450,1.6,0,.09,900);tone(900,1.6,1.5,.09,400)},
+  wave:()=>{[0,2.3].forEach(a=>noise(700,2,.45,a));[1.6,2].forEach(a=>tone(1800,.3,a,.07,1100))}
+};
+const sound=k=>S[P[k].s||"home"]();
+
+/* ---------- เหตุการณ์สุ่ม ---------- */
+const EVENTS=[
+  {t:"ฝนปรอย ๆ เริ่มตก เย็นสบายดี",play:()=>noise(3500,2,.2)},
+  {t:"มีแมวตัวหนึ่งเดินมาคลอเคลียที่ขาคุณ",play:()=>[0,.7].forEach(a=>tone(700,.45,a,.15,450))},
+  {t:"มีคนเป่าขลุ่ยอยู่ไกล ๆ",play:()=>[587,659,880,784,659].forEach((f,i)=>tone(f,.45,i*.45,.12))}
+];
+
+/* ---------- พูด ---------- */
+let liveTimer;
+function say(text){
+  last=text;$("msg").textContent=text;
+  if(speak){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang="th-TH";u.rate=.95;speechSynthesis.speak(u)}
+  else{clearTimeout(liveTimer);$("live").textContent="";liveTimer=setTimeout(()=>$("live").textContent=text,100)}
+}
+// รอให้อ่านข้อความจบก่อนเล่นเสียง (ประมาณจากความยาว)
+const readTime=t=>Math.min(9000,1000+t.length*75);
+
+/* ---------- บันทึก ---------- */
+function save(){try{localStorage.setItem(KEY,JSON.stringify({here,bag,quest,loot,buff,deco,hp,plots,dirt,tired,visitor,orders,speed,weapon,armor,flags,npcq,coins}))}catch(e){}}
+function load(){
+  try{
+    const d=JSON.parse(localStorage.getItem(KEY));
+    if(d&&P[d.here]&&Array.isArray(d.bag)){here=d.here;bag=d.bag;quest=d.quest||0;loot=d.loot||{};buff=d.buff||0;deco=d.deco||{};hp=d.hp||MAXHP;plots=(d.plots||[{g:d.grow??-1}]).map(q=>({g:q.g,t:q.t??q.g>=0,w:!!q.w,f:!!q.f}));dirt=d.dirt||0;tired=d.tired||0;visitor=d.visitor||null;orders=d.orders||[];speed=d.speed??1;weapon=d.weapon||"";armor=d.armor||"";flags=d.flags||flags;npcq=d.npcq||{};coins=d.coins??20;return true}
+  }catch(e){}
+  return false;
+}
+
+/* ---------- กิจกรรม ---------- */
+let loot={},fishing=0,fishTimer,digs=0;
+const DO={forest:"ขุดหน่อไม้",field:"เก็บดอกไม้",creek:"ตกปลา",road2:"ตกปลาจากสะพาน",cave:"เก็บเห็ด",hill:"เก็บแร่",sea:"เก็บหอย"};
+// [จำนวนครั้งที่กด, เสียงระหว่างทำ, ข้อความระหว่างทำ, ข้อความตอนได้]
+const STEPS={
+  home:[2,()=>noise(2500,.3,.3),"ใบผักดังสวบสาบ","คุณเด็ดผักได้แล้ว"],
+  forest:[3,()=>tone(220,.15,0,.4,90),"ฉึก ดินเริ่มร่วน","หน่อไม้โผล่ขึ้นมาแล้ว"],
+  field:[2,()=>noise(5000,.3,.2),"ปลายนิ้วแตะกลีบดอกนุ่ม ๆ","คุณเด็ดดอกไม้เบา ๆ"],
+  cave:[2,()=>tone(1400,.15,0,.2,500),"ติ๋ง คุณคลำไปตามพื้นชื้น ๆ","คุณเจอเห็ดดอกเล็ก ๆ"],
+  hill:[3,()=>tone(180,.15,0,.4,80),"ก๊อก หินเริ่มขยับ","หินหลุดออกมาแล้ว"],
+  sea:[2,()=>noise(800,1,.3),"ทรายไหลผ่านนิ้วมือ","คุณเจอของในทราย"]
+};
+const FINDS={home:["ผักบุ้ง","ใบกะเพรา","พริกขี้หนู","มะเขือเปราะ"],forest:["หน่อไม้","หน่อไม้อวบ ๆ"],field:["ดอกดาวกระจาย","ดอกหญ้าฟู","ดอกบานชื่น"],cave:["เห็ดขาว","เห็ดหอม","เห็ดหูหนู"],sea:["หอยพัด","หอยสังข์","หอยเบี้ย","แก้วทะเล"],creek:["ปลาตะเพียน","ปลานิล","ปลาดุก","ปลาช่อน","รองเท้าแตะหนึ่งข้าง"],hill:["หินควอตซ์","แร่เหล็ก","หินลายทาง","แร่ไมกาวิบวับ"]};
+function resetDo(){clearTimeout(fishTimer);fishing=0;digs=0;$("do").hidden=!DO[here];$("do").textContent=DO[here]||"";renderX()}
+function gain(a=FINDS[here]){dirt++;const x=a[Math.random()*a.length|0];loot[x]=(loot[x]||0)+1;save();[523,784].forEach((f,i)=>tone(f,.3,i*.15));return x}
+function bite(){
+  fishing=2;[0,.3,.6].forEach(a=>tone(1320,.4,a,.3));
+  say("กริ๊ง ปลาติดเบ็ดแล้ว กดดึงเบ็ดได้เลย ไม่ต้องรีบ");
+  fishTimer=setTimeout(function ring(){[0,.3].forEach(a=>tone(1320,.4,a,.3));fishTimer=setTimeout(ring,5000)},6000);
+}
+$("do").onclick=()=>{
+  stopAll();
+  if(!FISH.includes(here)){
+    const [n,play,during,done]=STEPS[here];play();
+    if(!buff&&++digs<n)return say(during+" กดอีก "+(n-digs)+" ครั้ง");
+    if(buff)buff--;digs=0;return say(done+" ได้"+gain());
+  }
+  if(fishing===0){fishing=1;$("do").textContent="ดึงเบ็ด";noise(900,.4,.4);say("จ๋อม เบ็ดลงน้ำแล้ว รอฟังเสียงกระดิ่ง");fishTimer=setTimeout(bite,5000+Math.random()*4000)}
+  else if(fishing===1)say("ปลายังไม่มา ใจเย็น ๆ");
+  else{clearTimeout(fishTimer);fishing=0;$("do").textContent=DO[here];say("คุณได้"+gain()+" เก็บใส่กระเป๋าแล้ว")}
+};
+
+/* ---------- เดินทาง ---------- */
+const paths=()=>[...document.querySelectorAll(".p")];
+function arrive(intro="",walked=false){
+  stopAll();resetAsked=false;fight=null;$("guess").hidden=true;
+  const moved=walked&&!(IN.includes(prev)&&IN.includes(here));
+  if(moved){growTick();dfloor=0;if(here==="home"&&!visitor&&Math.random()<.5)visitor=GUESTS[Math.random()*GUESTS.length|0]}
+  const p=P[here];
+  clearTimeout(walkTimer);walking=false;
+  paths().forEach((b,i)=>{const k=p.to[i];b.hidden=!k;b.disabled=false;if(k){b.textContent="ไป"+P[k].n;b.onclick=()=>{prev=here;if(k==="dungeon"&&!(flags.map>=3&&flags.lamp)){stopAll();return say("ประตูวิหารปิดสนิท ต้องมีชิ้นส่วนแผนที่ครบ 3 ชิ้น และตะเกียงของคุณยายบัว ตอนนี้มีแผนที่ "+flags.map+" ชิ้น "+(flags.lamp?"มีตะเกียงแล้ว":"ยังไม่มีตะเกียง"))}go2(k)}}});
+  plotSel=null;studyMode=null;$("study").hidden=here!=="study";renderStudy();$("garden").hidden=here!=="home";renderGarden();
+  $("cook").hidden=here!=="kitchen";if(here==="kitchen")renderCraft();
+  $("shop").hidden=!SHOPS[here];shopMode=null;renderShop();
+  $("look").textContent=LOOKS[here]?LOOKS[here][0]:"สำรวจรอบ ๆ";
+  $("talk").hidden=!(here==="creek"||NPC[here]);$("talk").textContent="คุยกับ"+(here==="creek"?"คุณยายบัว":NPC[here]?NPC[here].n:"");
+  resetDo();
+  if(document.activeElement&&document.activeElement.hidden)paths()[0].focus();
+  let t=intro+"คุณอยู่ที่"+p.n+" "+p.d+" ";
+  if(here==="creek")t+="มีคุณยายบัวนั่งอยู่ริมน้ำ ";
+  const ev=walked&&!IN.includes(here)&&Math.random()<.35?EVENTS[Math.random()*EVENTS.length|0]:null;
+  if(ev)t+=ev.t+" ";
+  if(here==="home"&&bag.length===TOTAL&&quest===3)t+="คุณกลับบ้านพร้อมของครบและได้ช่วยคุณยายแล้ว การผจญภัยสำเร็จ ยินดีด้วย ";
+  if(here==="living"&&Object.keys(deco).length)t+="ในห้องนั่งเล่นมี"+Object.keys(deco).join("และ")+"แขวนอยู่ ";
+  t+=homeNotes();
+  if(SHOPS[here])t+="คุณมี "+coins+" เหรียญ ซื้อขายของได้ที่แท็บกระทำ มีเมนูซื้อและเมนูขายแยกกัน ";
+  t+="ไปต่อได้ "+p.to.map(k=>P[k].n).join(" หรือ ");
+  say(t);save();
+  if(walked)[0,.25,.5].forEach(a=>tone(140,.12,a,.4,60));
+  if(p.s)later(()=>sound(here),900);
+  if(ev)later(ev.play,3500);
+}
+
+/* ---------- ใช้ของ / คราฟต์ ---------- */
+let buff=0,deco={};
+const SEA=["ปลาทู","ปลากะพง","ปลาหมึก","กุ้งทะเล","ปูม้า"];
+const CAT={"ปลา":[...FINDS.creek.slice(0,4),...SEA],"เนื้อ":["เนื้อหมูป่า","เนื้อไก่ป่า"],"ผัก":FINDS.home,"เห็ด":FINDS.cave,"หน่อไม้":FINDS.forest,"ดอกไม้":FINDS.field,"หอย":FINDS.sea.slice(0,3),"หิน":FINDS.hill,"แร่":["แร่เหล็ก","แร่ไมกาวิบวับ"],"ขน":["ขนแพะ","ขนห่าน"],"เกล็ด":["เกล็ดงู"],"หนัง":["หนังเสือ"],"ผลึก":["ผลึกเรืองแสง"],"ปุ๋ย":["ปุ๋ยคอก","ปุ๋ยหมัก"],"เหรียญ":["เหรียญโบราณ"],"กล้วย":["กล้วยป่า"],"แก้ว":["แก้วทะเล"],"ทะเล":SEA.slice(1)};
+const RECIPES={"ปุ๋ยหมัก":{"ผัก":2},"โคมผลึก":{"ผลึก":2},"เครื่องรางโบราณ":{"เหรียญ":3},"ไม้เท้าไผ่":{"หน่อไม้":2},"หอกหิน":{"หน่อไม้":1,"หิน":2},"ดาบแร่เหล็ก":{"แร่":3,"หน่อไม้":1,"ขน":1},"เกราะเกล็ดงู":{"เกล็ด":2,"ขน":1},"เกราะหนังเสือ":{"หนัง":1,"ขน":1},"กล้วยปิ้ง":{"กล้วย":1},"ซีฟู้ดย่าง":{"ทะเล":2,"ผัก":1},"ผัดผักรวม":{"ผัก":3},"สร้อยแก้วทะเล":{"แก้ว":1,"หอย":1},"เนื้อย่าง":{"เนื้อ":1,"ผัก":1},"แกงปลา":{"ปลา":1,"ผัก":1},"ต้มเห็ด":{"เห็ด":2,"ผัก":1},"แกงหน่อไม้":{"หน่อไม้":1,"ผัก":1},"พวงมาลัย":{"ดอกไม้":3},"โมบายหอย":{"หอย":2,"หิน":1}};
+const FOOD=["ยาชูกำลัง","กล้วยปิ้ง","ซีฟู้ดย่าง","ผัดผักรวม","เนื้อย่าง","แกงปลา","ต้มเห็ด","แกงหน่อไม้"];
+const have=c=>CAT[c].reduce((s,x)=>s+(loot[x]||0),0);
+function take(x){if(--loot[x]<1)delete loot[x]}
+function craft(name){
+  const need=Object.entries(RECIPES[name]);
+  const miss=need.filter(([c,n])=>have(c)<n).map(([c,n])=>c+"อีก "+(n-have(c)));
+  if(miss.length)return say("ยังทำ"+name+"ไม่ได้ ต้องหา"+miss.join(" และ "));
+  need.forEach(([c,n])=>{while(n--)take(CAT[c].find(x=>loot[x]))});
+  loot[name]=(loot[name]||0)+1;save();noise(2000,1,.25);later(()=>tone(784,.5),1000);
+  say("ทำ"+name+"สำเร็จ เก็บใส่กระเป๋าแล้ว");
+}
+const COOK=["แกงปลา","ต้มเห็ด","แกงหน่อไม้","เนื้อย่าง","กล้วยปิ้ง","ซีฟู้ดย่าง","ผัดผักรวม"];
+const craftButtons=Object.keys(RECIPES).map(name=>{
+  const b=document.createElement("button");
+  b.onclick=()=>{stopAll();craft(name);renderCraft()};return [name,b];
+});
+$("craft").replaceChildren(...craftButtons.filter(x=>!COOK.includes(x[0])).map(x=>x[1]));
+$("cook").replaceChildren(...craftButtons.filter(x=>COOK.includes(x[0])).map(x=>x[1]));
+function renderCraft(){
+  craftButtons.forEach(([name,b])=>{
+    const need=Object.entries(RECIPES[name]);
+    b.textContent=name+" ใช้"+need.map(([c,n])=>c+" "+n).join(" ")+(need.every(([c,n])=>have(c)>=n)?" (ทำได้)":" (ยังขาด)");
+  });
+}
+function use(x){
+  const atGran=here==="creek";
+  if(WEAPONS[x]){weapon=x;save();return say("คุณถือ"+x+" พลังโจมตีเพิ่ม "+WEAPONS[x])}
+  if(ARMORS[x]){armor=x;save();return say("คุณสวม"+x+" ลดความเสียหายลง "+ARMORS[x])}
+  if(x==="สร้อยแก้วทะเล"){if(!atGran)return say("เอาไปให้คุณยายที่ลำธาร");take(x);buff+=6;save();return say("คุณยายสวมสร้อยแล้วยิ้มแก้มปริ ให้พรให้มือเบา กิจกรรมเก็บของ "+buff+" ครั้งต่อไป กดครั้งเดียวได้เลย")}
+  if(FOOD.includes(x)){
+    take(x);hp=MAXHP;
+    if(atGran){say("คุณแบ่ง"+x+"ให้คุณยาย ยายชมว่าอร่อย แล้วให้พรให้มือเบา");buff+=5}
+    else{say("คุณกิน"+x+" อิ่มอร่อย มีแรง");buff+=3}
+    say(last+" กิจกรรมเก็บของ "+buff+" ครั้งต่อไป กดครั้งเดียวได้เลย");
+  }else if(x==="พวงมาลัย"&&atGran){take(x);buff+=3;say("คุณยายดมพวงมาลัยแล้วยิ้ม ให้พรให้มือเบา กิจกรรมเก็บของ "+buff+" ครั้งต่อไป กดครั้งเดียวได้เลย")}
+  else if(x==="มงกุฎโบราณ")say("คุณสวมมงกุฎโบราณ ดูสง่าที่สุดในหมู่บ้าน")
+  else if(["พวงมาลัย","โมบายหอย","โคมผลึก","กระดิ่งลม"].includes(x)&&here==="living"){take(x);deco[x]=1;say("คุณแขวน"+x+"ไว้ที่บ้าน ห้องนั่งเล่นจะดูน่าอยู่ขึ้น");S.home()}
+  else if(x==="พวงมาลัย")say("เอาไปให้คุณยายที่ลำธาร หรือแขวนที่ห้องนั่งเล่นได้");
+  else if(["โมบายหอย","โคมผลึก","กระดิ่งลม"].includes(x))say("เอาไปแขวนที่ห้องนั่งเล่นได้");
+  else if(CAT["ดอกไม้"].includes(x))say("คุณดม"+x+" หอมชื่นใจ เก็บไว้ร้อยพวงมาลัยได้");
+  else if(x==="รองเท้าแตะหนึ่งข้าง"){take(x);say("คุณลองใส่รองเท้าแตะข้างเดียว เดินแปะ ๆ สักพัก แล้วเอาไปทิ้งลงถังอย่างเรียบร้อย")}
+  else if(x==="เมล็ดผัก")say("เอาไปปลูกที่แปลงผักหน้าบ้าน");
+  else if(CAT["ปุ๋ย"].includes(x))say("เอาไปใส่ปุ๋ยที่แปลงผักหน้าบ้านได้");
+  else say(x+" เอาไว้ทำของได้ที่แท็บคราฟต์");
+  save();
+}
+
+/* ---------- แท็บ ---------- */
+const bagText=()=>{
+  let t=bag.length?"ในกระเป๋ามี "+bag.join(", "):"ยังไม่มีของที่ระลึก";
+  if(quest===1)t+=" ภารกิจคือหาหวีไม้ให้คุณยาย";
+  if(quest===2)t+=" และมีหวีไม้ รอคืนคุณยายที่ลำธาร";
+  t+=" เหรียญ "+coins;
+  const extra=Object.entries(loot).map(([n,c])=>n+" "+c);
+  if(extra.length)t+=" และจากกิจกรรม "+extra.join(", ");
+  return t;
+};
+const HELP="กดปุ่มไป เพื่อเดินทาง กดสำรวจเพื่อหาของ ทำกิจกรรมได้ที่แท็บกระทำ ทำอาหารที่แท็บคราฟต์ ใช้ของได้ที่แท็บกระเป๋า คุยกับชาวบ้านเพื่อหาแผนที่เข้าวิหารบนยอดเขา เดินทางไปเมืองเพื่อซื้อขายของ ที่บ้านมีห้องต่าง ๆ ให้ใช้ชีวิต การเดินใช้เวลาตามระยะทาง ปรับความเร็วได้ที่ตัวเลือก ทางไปเมืองมีพ่อค้าเร่ ตกปลาจากสะพาน และโจรกระจอก ลานเมืองมีงานรับจ้าง ห้องทำงานมีงานประจำ งานสั่งทำ และสมุดภารกิจ ปลูกผักต้องพรวนดิน ซื้อเมล็ดจากตลาด รดน้ำ และใส่ปุ๋ย ทำอาหารที่ห้องครัว ทำอาวุธและเกราะที่แท็บคราฟต์แล้วกดใช้เพื่อสวมใส่ เก็บให้ครบและช่วยคุณยายที่ลำธาร แล้วกลับบ้าน";
+let bagCat=null,shopMode=null;
+const CATS=["ของที่ระลึก","ของสำคัญ","วัตถุดิบ","อาหารและยา","อาวุธและเกราะ","ของตกแต่ง"];
+const catOf=n=>n==="มงกุฎโบราณ"?"ของสำคัญ":GEAR.includes(n)?"อาวุธและเกราะ":DECOR.includes(n)?"ของตกแต่ง":(FOODS.includes(n)||n==="ยาชูกำลัง")?"อาหารและยา":"วัตถุดิบ";
+function mkBtn(t,f,key){const b=document.createElement("button");b.textContent=t;b.key=key;b.onclick=()=>{stopAll();f()};return b}
+function focusKey(btns,fk){if(fk===undefined||!btns.length)return;(btns.find(b=>b.key===fk)||btns[0]).focus()}
+function bagEntries(){
+  const E=[];
+  bag.forEach(item=>{const k=Object.keys(P).find(k=>P[k].item===item);E.push([item,()=>{say(item+" ได้มาจาก"+P[k].n);later(()=>sound(k),2500)},"ของที่ระลึก",item])});
+  if(flags.map||flags.lamp)E.push(["แผนที่ "+flags.map+" ชิ้น"+(flags.lamp?" และตะเกียง":""),()=>say("ต้องมีแผนที่ 3 ชิ้นและตะเกียง จึงเข้าวิหารโบราณบนยอดเขาได้"),"ของสำคัญ","map"]);
+  if(quest===2)E.push(["ใช้ หวีไม้ของคุณยาย",()=>{if(here!=="creek")return say("เอาไปคืนคุณยายที่ลำธารก่อนนะ");$("talk").onclick()},"ของสำคัญ","comb"]);
+  Object.entries(loot).forEach(([n,c])=>E.push(["ใช้ "+n+" มี "+c+(weapon===n||armor===n?" (สวมใส่อยู่)":""),()=>use(n),catOf(n),n]));
+  return E;
+}
+function renderBag(fk){
+  const E=bagEntries();let btns;
+  if(bagCat===null){
+    btns=[mkBtn("เหรียญ "+coins+" เหรียญ",()=>say("คุณมี "+coins+" เหรียญในกระเป๋า"),"coin")];
+    CATS.forEach(c=>{const n=E.filter(e=>e[2]===c).length;if(n)btns.push(mkBtn("หมวด"+c+" "+n+" รายการ",()=>{bagCat=c;renderBag("back");say("หมวด"+c+" มี "+n+" รายการ")},c))});
+  }else{
+    const rows=E.filter(e=>e[2]===bagCat);
+    if(!rows.length){bagCat=null;return renderBag("coin")}
+    btns=[mkBtn("กลับไปเลือกหมวดหมู่",()=>{const c=bagCat;bagCat=null;renderBag(c);say("กลับมาที่หมวดหมู่")},"back")];
+    rows.forEach(([t,f,c,k])=>btns.push(mkBtn(t,()=>{f();renderBag(k)},k)));
+  }
+  $("items").replaceChildren(...btns);focusKey(btns,fk);
+}
+function show(n){
+  bagCat=null;stopAll();resetAsked=false;resetDo();
+  [0,1,2,3,4].forEach(i=>{const t=$("t"+i);t.setAttribute("aria-selected",i===n);t.tabIndex=i===n?0:-1;$("p"+i).hidden=i!==n});
+  renderBag();renderCraft();
+}
+const ORDER=[0,3,1,4,2];
+ORDER.forEach((i,pos)=>{
+  $("t"+i).onclick=()=>{show(i);say([ "หน้าผจญภัย คุณอยู่ที่"+P[here].n, bagText(), "หน้าตัวเลือก มีปุ่มวิธีเล่น และเริ่มใหม่", "หน้ากระทำ มีสิ่งให้ทำที่"+P[here].n, "หน้าคราฟต์ เลือกของที่อยากทำ" ][i])};
+  $("t"+i).onkeydown=e=>{
+    const d={ArrowRight:1,ArrowLeft:4}[e.key];
+    if(d){e.preventDefault();const b=$("t"+ORDER[(pos+d)%5]);b.focus();b.onclick()}
+  };
+});
+$("help").onclick=()=>{stopAll();say(HELP)};
+
+/* ---------- ปุ่ม ---------- */
+function start(useTts){
+  ctx=new (window.AudioContext||window.webkitAudioContext)();
+  const v=window.speechSynthesis?speechSynthesis.getVoices():null;
+  speak=useTts&&!!v&&(!v.length||v.some(x=>x.lang.startsWith("th")));
+  $("tts").hidden=$("sr").hidden=true;
+  ["tabs","listen","look","again","bag","reset"].forEach(i=>$(i).hidden=false);
+  show(0);
+  const loaded=load();fillOrders();updateSpeed();
+  let intro=loaded?"ยินดีต้อนรับกลับมา ":"";
+  if(useTts&&!speak)intro="เครื่องนี้ไม่มีเสียงพูดภาษาไทย กรุณาเปิดโปรแกรมอ่านหน้าจอ "+intro;
+  arrive(intro);
+  paths()[0].focus();
+}
+$("tts").onclick=()=>start(true);
+$("sr").onclick=()=>start(false);
+$("listen").onclick=()=>{
+  stopAll();
+  const to=P[here].to;
+  const t="ฟังทางข้างหน้า จำนวนเสียงติ๊ดบอกลำดับทาง "+to.map((k,i)=>"ติ๊ด "+(i+1)+" ครั้ง ไป"+P[k].n).join(" ");
+  say(t);
+  to.forEach((k,i)=>later(()=>{
+    for(let n=0;n<=i;n++)tone(990,.1,n*.2,.2);
+    later(()=>sound(k),800);
+  },readTime(t)+i*5000));
+};
+$("talk").onclick=()=>{
+  stopAll();
+  if(quest===0){quest=1;say("คุณยายบัวบอกว่า หลานเอ๊ย ยายทำหวีไม้หาย ยายเดินผ่านป่าไผ่ไปนั่งพักในที่เย็น ๆ ที่มีน้ำหยดติ๋ง ๆ ช่วยหาให้ยายหน่อยนะ")}
+  else if(quest===1)say("คุณยายบอกว่า ลองฟังหาเสียงน้ำหยดดูนะหลาน ไม่ต้องรีบ");
+  else if(quest===2){quest=3;say("คุณยายยิ้มกว้าง ขอบใจมากหลาน นี่หวีที่ตาให้ยายตั้งแต่ยังสาว แล้วยายก็ยื่นกล้วยปิ้งอุ่น ๆ ให้คุณ"+(bag.length===TOTAL?" กลับบ้านกันได้แล้ว":" ยังมีของที่ระลึกรอให้หาอยู่นะ"))}
+  else say("คุณยายกำลังหวีผมอย่างสบายใจ และโบกมือให้คุณ");
+  save();
+};
+$("look").onclick=()=>{
+  stopAll();
+  const p=P[here],chime=()=>[523,659,784].forEach((f,i)=>tone(f,.3,i*.15));
+  if(here==="cave"&&quest===1){quest=2;chime();say("คุณคลำเจอหวีไม้ของคุณยาย เอากลับไปคืนที่ลำธารกัน");save();return}
+  if(!p.item)return say(LOOKS[here]&&LOOKS[here][1]||"ที่นี่ไม่มีอะไรให้เก็บแล้ว");
+  if(bag.includes(p.item))return say("ที่นี่คุณเก็บ"+p.item+"ไปแล้ว ลองไปที่อื่นต่อ");
+  bag.push(p.item);chime();save();
+  say(p.f+" ได้"+p.item+" ตอนนี้มี "+bag.length+" จาก "+TOTAL+" ชิ้น"+(bag.length===TOTAL?(quest===3?" ครบแล้ว เดินกลับบ้านกัน":" ครบแล้ว อย่าลืมช่วยคุณยายที่ลำธารด้วย"):""));
+};
+$("again").onclick=()=>{stopAll();say(last);later(()=>sound(here),readTime(last))};
+$("bag").onclick=()=>{stopAll();say(bagText())};
+$("reset").onclick=()=>{
+  if(!resetAsked){resetAsked=true;return say("ถ้าจะลบของทั้งหมดแล้วเริ่มใหม่ ให้กดปุ่มเริ่มใหม่อีกครั้ง")}
+  here="home";bag=[];quest=0;loot={};buff=0;deco={};hp=MAXHP;plots=[{g:-1,t:false,w:false,f:false}];dirt=0;tired=0;visitor=null;orders=[];weapon="";armor="";flags={map:0,lamp:0,crown:0};npcq={};coins=20;fillOrders();show(0);$("t0").focus();arrive("เริ่มการผจญภัยใหม่แล้ว ");
+};
+if(window.speechSynthesis)speechSynthesis.getVoices();
+
+/* ---------- ปลูก นอน ต่อสู้ ล่าสัตว์ ---------- */
+let hp=MAXHP,fight=null,side=0,weapon="",armor="",plots=[{g:-1,t:false,w:false,f:false}],plotSel=null,dirt=0,tired=0,visitor=null,prev="home";
+const WEAPONS={"ไม้เท้าไผ่":1,"หอกหิน":2,"ดาบแร่เหล็ก":3},ARMORS={"เกราะเกล็ดงู":1,"เกราะหนังเสือ":2,"เครื่องรางโบราณ":3};
+const FOES={
+  forest:[["ลิงจอมซน",14,"กล้วยป่า",[1,3]],["งูเขียว",12,"เกล็ดงู",[2,4]]],
+  field:[["แพะหัวดื้อ",16,"ขนแพะ",[1,3]],["ห่านขี้โมโห",12,"ขนห่าน",[2,3]]],
+  cave:[["หมูป่า",20,"เนื้อหมูป่า",[2,4]]],
+  hill:[["ไก่ป่า",12,"เนื้อไก่ป่า",[1,3]],["เสือภูเขา",24,"หนังเสือ",[3,5]]]
+};
+const hunting=()=>here==="cave"||here==="hill";
+function renderX(){
+  const set=(id,t)=>{$(id).hidden=!t;$(id).textContent=t||""};
+  let a="",b="",c="";
+  if(ROOMS[here]){a=ROOMS[here][0]||"";b=ROOMS[here][1]||""}
+  else if(here==="sea")a=fishing?"ดึงเบ็ดทะเล":"ตกปลาทะเล";
+  else if(here==="town"){a="ช่วยแบกของให้พ่อค้า";b="แจกใบปลิวให้ร้านค้า";c="ร้องเพลงเปิดหมวก"}
+  else if(here==="dungeon"){a=fight?"โจมตี":dfloor?"เดินลึกต่อ":"เดินเข้าไป";b=fight?"ป้องกัน":""}
+  else if(FOES[here]){
+    a=fight?"โจมตี":here==="road3"?"ท้าสู้โจรกระจอก":hunting()?"ล่าสัตว์":"ท้าสู้สัตว์";b=fight?"ป้องกัน":"";
+    c=here==="cave"?"ฟังเสียงหาสมบัติ":here==="hill"?"ตะโกนฟังเสียงก้อง":"";
+  }
+  set("x1",a);set("x2",b);set("x3",c);
+}
+function foeHit(guard){
+  if(Math.random()>.6)return 0;
+  const [lo,hi]=fight.a;let d=lo+Math.random()*(hi-lo+1)|0;
+  d-=ARMORS[armor]||0;if(guard)d>>=1;d=Math.max(guard?0:1,d);hp-=d;return d;
+}
+function turn(guard){
+  stopAll();let t="";
+  if(guard){fight.boost=true;tone(300,.2,0,.3);t="คุณตั้งการ์ดรับไว้ ครั้งหน้าจะโจมตีแรงสองเท่า "}
+  else{
+    const d=((1+Math.random()*3|0)+(WEAPONS[weapon]||0))*(fight.boost?2:1);fight.boost=false;fight.hp-=d;tone(160,.15,0,.4,70);
+    if(fight.hp<=0){
+      const x=fight.drop,nm=fight.name,boss=fight.boss;dirt+=2;loot[x]=(loot[x]||0)+1;if(boss){flags.crown=1;dfloor=0}fight=null;[523,659,784].forEach((f,i)=>tone(f,.3,i*.15));
+      save();renderX();say("คุณชนะ "+nm+"ยอมแพ้ ได้"+x+(boss?" วิหารสั่นสะเทือนแล้วสงบลง คุณทำภารกิจใหญ่สำเร็จ ยินดีด้วย":""));return $("x1").focus();
+    }
+    t="โจมตีโดน "+d+" แต้ม สัตว์เหลือพลัง "+fight.hp+" ";
+  }
+  const dm=foeHit(guard);
+  t+=dm?"มันสวนกลับ คุณเสียพลัง "+dm+" เหลือ "+hp:"มันพลาดหรือคุณรับไว้ได้ ไม่เจ็บเลย";
+  if(hp<=0){hp=MAXHP;fight=null;here="home";save();return arrive("คุณเหนื่อยจึงกลับมานอนพักที่บ้าน ของยังอยู่ครบ ")}
+  save();renderX();say(t);
+}
+$("x1").onclick=()=>{
+  stopAll();
+  if(ROOMS[here]){roomAct(1);return}
+  if(here==="sea"){
+    if(!fishing){fishing=1;noise(900,.4,.4);say("จ๋อม เบ็ดลงทะเลแล้ว รอฟังเสียงกระดิ่ง");fishTimer=setTimeout(bite,5000+Math.random()*4000)}
+    else if(fishing===1)say("ปลายังไม่มา ใจเย็น ๆ");
+    else{clearTimeout(fishTimer);fishing=0;say("คุณได้"+gain(SEA))}
+  }else if(here==="town")townJob(1);
+  else if(here==="dungeon"&&!fight)dungeonStep();
+  else if(fight)return turn(false);
+  else{
+    const l=FOES[here],[name,h,drop,at]=l[Math.random()*l.length|0];fight={name,hp:h,drop,a:at};
+    say((hunting()?"คุณแกะรอยจนเจอ":"มี")+name+(hunting()?"":"มาขวางทาง")+" พลังของมัน "+h+" พลังของคุณ "+hp+" เลือกโจมตีหรือป้องกัน ถ้าไม่ไหวเดินหนีได้");
+  }
+  save();renderX();
+};
+$("x2").onclick=()=>{if(here==="town")return townJob(2);if(ROOMS[here])return roomAct(2);return turn(true)};
+function ping(f,pan){
+  const o=ctx.createOscillator(),g=ctx.createGain(),p=ctx.createStereoPanner();
+  o.frequency.value=f;g.gain.value=.2;p.pan.value=pan;o.connect(g).connect(p).connect(ctx.destination);
+  track(o);o.start();o.stop(ctx.currentTime+.4);
+}
+$("x3").onclick=()=>{
+  stopAll();if(here==="town")return townJob(3);
+  if(here==="hill"){say("คุณตะโกนว่า ฮัลโหล");later(()=>[0,.6,1.2].forEach((a,i)=>tone(400,.4,a,.3/(i+1),300)),1800);return}
+  side=Math.random()<.5?-1:1;$("guess").hidden=false;
+  say("ฟังเสียงกริ๊ง แล้วเลือกว่าดังจากข้างซ้ายหรือขวา");later(()=>ping(1500,side),3500);
+};
+[["left",-1],["right",1]].forEach(([id,v])=>$(id).onclick=()=>{
+  stopAll();$("guess").hidden=true;$("x3").focus();
+  if(v!==side)return say("ยังไม่ใช่ ลองฟังใหม่ได้เสมอ");
+  say("ถูกต้อง คุณเจอ"+gain(FINDS.hill));
+});
+
+/* ---------- เควสต์ชาวบ้าน และวิหารโบราณ ---------- */
+let flags={map:0,lamp:0,crown:0},npcq={},dfloor=0;
+const NPC={
+  field:{n:"ลุงทอง",ask:"ลุงทองบอกว่าท้องหิวจนไม่มีแรงเกี่ยวหญ้า ขอผัดผักรวมสักจานได้ไหม",need:[["ผัดผักรวม",1]],done:"ลุงทองกินจนหมดจาน ชมว่าอร่อยที่สุด แล้วให้ชิ้นส่วนแผนที่เก่าแก่หนึ่งชิ้น"},
+  sea:{n:"ป้าแดง",ask:"ป้าแดงอยากกินอาหารทะเลย่างหอม ๆ ขอซีฟู้ดย่างสักจานได้ไหม",need:[["ซีฟู้ดย่าง",1]],done:"ป้าแดงยิ้มกว้าง แล้วให้ชิ้นส่วนแผนที่เก่าแก่หนึ่งชิ้นที่เก็บไว้ในลังเก่า"},
+  forest:{n:"หมอยาป่า",ask:"หมอยาป่าขอเห็ดสองดอกไปทำยาแก้ไอ",need:[["เห็ด",2]],done:"หมอยาป่าดมเห็ดแล้วพยักหน้า แล้วให้ชิ้นส่วนแผนที่เก่าแก่หนึ่งชิ้นตอบแทน"}
+};
+const cnt=x=>CAT[x]?have(x):(loot[x]||0);
+function pay(x,n){while(n--)take(CAT[x]?CAT[x].find(i=>loot[i]):x)}
+const oldTalk=$("talk").onclick;
+$("talk").onclick=()=>{
+  if(here==="creek"){
+    if(quest===3&&!flags.lamp){stopAll();flags.lamp=1;save();return say("คุณยายยื่นตะเกียงเก่าให้ และเล่าว่าบนยอดเขามีวิหารโบราณ ต้องใช้แผนที่สามชิ้นถึงจะเปิดประตูได้ ลองถามลุงทอง ป้าแดง และหมอยาป่าดู ได้ตะเกียงแล้ว")}
+    return oldTalk();
+  }
+  stopAll();const q=NPC[here],s=npcq[here]||0;
+  if(s===2)return say(q.n+"ยิ้มทักทายคุณอย่างอบอุ่น");
+  if(s===0){npcq[here]=1;save();return say(q.ask)}
+  if(!q.need.every(([x,n])=>cnt(x)>=n))return say(q.n+"บอกว่า ไม่ต้องรีบ เตรียมให้พร้อมแล้วค่อยมานะ ต้องการ "+q.need.map(([x,n])=>x+" "+n).join(" "));
+  q.need.forEach(([x,n])=>pay(x,n));npcq[here]=2;flags.map++;save();[523,659,784].forEach((f,i)=>tone(f,.3,i*.15));
+  say(q.done+" ตอนนี้มีแผนที่ "+flags.map+" จาก 3 ชิ้น");
+};
+const DFOES=[["ค้างคาวยักษ์",16,"ผลึกเรืองแสง",[2,4]],["หุ่นหินน้อย",20,"เหรียญโบราณ",[3,4]]];
+function dungeonStep(){
+  stopAll();dfloor++;
+  if(dfloor>=3){fight={name:"ยักษ์หินเฝ้าวิหาร",hp:40,drop:"มงกุฎโบราณ",a:[3,6],boss:true};renderX();return say("ห้องสุดท้าย ยักษ์หินลุกขึ้นมาขวางทาง พลังของมัน 40 พลังของคุณ "+hp+" เลือกโจมตีหรือป้องกัน ถ้าไม่ไหวเดินถอยกลับได้")}
+  if(Math.random()<.55){const [name,h,drop,at]=DFOES[Math.random()*2|0];fight={name,hp:h,drop,a:at};renderX();return say("ชั้น "+dfloor+" มี"+name+"ขวางทาง พลังของมัน "+h+" พลังของคุณ "+hp)}
+  const x=gain(["ผลึกเรืองแสง","เหรียญโบราณ"]);renderX();say("ชั้น "+dfloor+" คุณคลำเจอหีบเก่า ได้"+x+" เดินลึกต่อได้");
+}
+
+/* ---------- เมืองและร้านค้า ---------- */
+let coins=20;
+Object.assign(S,{
+  cart:()=>[0,.35,.7,1.05,1.4].forEach(a=>tone(150+Math.random()*30,.12,a,.2,100)),
+  crowd:()=>{noise(1500,2.5,.1);for(let i=0;i<6;i++)tone(300+Math.random()*250,.15,i*.4,.05)},
+  hammer:()=>[0,.5,1,1.5].forEach(a=>tone(900,.12,a,.25,500)),
+  bell:()=>[0,.25].forEach(a=>tone(2000,.5,a,.2))
+});
+const PRICE={};
+const pr=(a,v)=>a.forEach(x=>PRICE[x]=v);
+pr(FINDS.home,2);pr(FINDS.forest,3);pr(FINDS.field,2);pr(FINDS.cave,4);pr(FINDS.creek.slice(0,4),5);pr(FINDS.sea.slice(0,3),3);
+pr(SEA,6);pr(["เนื้อหมูป่า","เนื้อไก่ป่า"],8);pr(["ขนแพะ","ขนห่าน"],4);pr(["แร่เหล็ก","แร่ไมกาวิบวับ"],7);pr(["หินควอตซ์","หินลายทาง"],4);
+Object.assign(PRICE,{"รองเท้าแตะหนึ่งข้าง":1,"กล้วยป่า":3,"แก้วทะเล":6,"เกล็ดงู":6,"หนังเสือ":20,"ผลึกเรืองแสง":12,"เหรียญโบราณ":15,
+"ไม้เท้าไผ่":10,"หอกหิน":25,"ดาบแร่เหล็ก":70,"เกราะเกล็ดงู":30,"เกราะหนังเสือ":60,"เครื่องรางโบราณ":100,
+"กล้วยปิ้ง":6,"ซีฟู้ดย่าง":14,"ผัดผักรวม":8,"แกงปลา":12,"ต้มเห็ด":12,"แกงหน่อไม้":12,"เนื้อย่าง":14,
+"พวงมาลัย":12,"โมบายหอย":15,"โคมผลึก":35,"สร้อยแก้วทะเล":25,"ยาชูกำลัง":10,"กระดิ่งลม":8,"เมล็ดผัก":3,"ปุ๋ยคอก":3,"ปุ๋ยหมัก":3,"แปลงผักใหม่":20});
+const GEAR=["ไม้เท้าไผ่","หอกหิน","ดาบแร่เหล็ก","เกราะเกล็ดงู","เกราะหนังเสือ","เครื่องรางโบราณ"];
+const DECOR=["พวงมาลัย","โมบายหอย","โคมผลึก","สร้อยแก้วทะเล","กระดิ่งลม"];
+const FOODS=["แกงปลา","ต้มเห็ด","แกงหน่อไม้","เนื้อย่าง","กล้วยปิ้ง","ซีฟู้ดย่าง","ผัดผักรวม"];
+const MATS=[...FINDS.hill,"เกล็ดงู","หนังเสือ","ขนแพะ","ขนห่าน","ผลึกเรืองแสง","เหรียญโบราณ"];
+const FOODMAT=[...FINDS.home,...FINDS.forest,...FINDS.cave,...FINDS.creek.slice(0,4),...FINDS.sea.slice(0,3),...SEA,"เนื้อหมูป่า","เนื้อไก่ป่า","กล้วยป่า","รองเท้าแตะหนึ่งข้าง"];
+const SHOPS={
+  market:{buys:[...FOODMAT,...FOODS],sells:["เมล็ดผัก","ปุ๋ยคอก","ผักบุ้ง","ใบกะเพรา","หน่อไม้","ปลานิล","ปลาทู","เห็ดขาว","กล้วยป่า"]},
+  smith:{buys:[...GEAR,...MATS],sells:["ไม้เท้าไผ่","หอกหิน","ดาบแร่เหล็ก","เกราะเกล็ดงู","แร่เหล็ก"]},
+  shop:{buys:[...DECOR,...FINDS.field,...FINDS.sea.slice(0,3),"แก้วทะเล","ผลึกเรืองแสง"],sells:["แปลงผักใหม่","ยาชูกำลัง","กระดิ่งลม","ดอกดาวกระจาย"]}
+};
+const buyPrice=n=>PRICE[n]*2;
+function renderShop(fk){
+  const sh=SHOPS[here],box=$("shop");
+  if(!sh)return box.replaceChildren();
+  const buyL=sh.sells.map(n=>["ซื้อ "+n+" ราคา "+buyPrice(n)+" เหรียญ",()=>{
+    if(n==="แปลงผักใหม่"&&plots.length>=4)return say("แปลงผักที่บ้านครบ 4 แปลงแล้ว");
+    if(coins<buyPrice(n))return say("เหรียญไม่พอ ต้องใช้ "+buyPrice(n)+" คุณมี "+coins);
+    coins-=buyPrice(n);if(n==="แปลงผักใหม่"){plots.push({g:-1,t:false,w:false,f:false});save();return say("ซื้อแปลงผักใหม่แล้ว ตอนนี้ที่บ้านมี "+plots.length+" แปลง เหลือ "+coins+" เหรียญ")}loot[n]=(loot[n]||0)+1;save();[1200,1600].forEach((f,i)=>tone(f,.1,i*.1,.2));
+    say("ซื้อ"+n+"แล้ว จ่าย "+buyPrice(n)+" เหรียญ ใส่กระเป๋าแล้ว เหลือ "+coins+" เหรียญ");
+  },n]);
+  const sellL=Object.entries(loot).filter(([n])=>sh.buys.includes(n)).map(([n,c])=>["ขาย "+n+" มี "+c+" ได้ "+PRICE[n]+" เหรียญ",()=>{
+    take(n);if(!loot[n]){if(weapon===n)weapon="";if(armor===n)armor=""}
+    coins+=PRICE[n];save();[1600,1200].forEach((f,i)=>tone(f,.1,i*.1,.2));
+    say("ขาย"+n+"แล้ว ได้ "+PRICE[n]+" เหรียญ เก็บใส่กระเป๋าแล้ว ตอนนี้มี "+coins+" เหรียญ");
+  },n]);
+  let btns;
+  if(shopMode===null){
+    btns=[mkBtn("เมนูซื้อ "+buyL.length+" รายการ",()=>{shopMode="buy";renderShop("back");say("เมนูซื้อของ"+(SHOPS[here].name||P[here].n)+" คุณมี "+coins+" เหรียญ")},"buy"),
+          mkBtn("เมนูขาย "+sellL.length+" รายการ",()=>{shopMode="sell";renderShop("back");say(sellL.length?"เมนูขายของ"+(SHOPS[here].name||P[here].n)+" คุณมี "+coins+" เหรียญ":"ตอนนี้คุณไม่มีของที่ร้านนี้รับซื้อ")},"sell")];
+  }else{
+    btns=[mkBtn("กลับไปเลือกเมนู",()=>{const m=shopMode;shopMode=null;renderShop(m);say("กลับมาที่เมนูร้าน")},"back")];
+    (shopMode==="buy"?buyL:sellL).forEach(([t,f,k])=>btns.push(mkBtn(t,()=>{f();renderShop(k)},k)));
+  }
+  box.replaceChildren(...btns);focusKey(btns,fk);
+}
+const LOOKS={
+  home:["ดูรอบสวน","คุณมองแปลงผักและลานหน้าบ้าน ทุกอย่างเรียบร้อยดี ลองออกไปสำรวจที่อื่นดูนะ"],
+  hall:["ดูรอบห้องโถง","ห้องโถงสะอาดเรียบร้อย มีประตูไปยังห้องต่าง ๆ รอบตัว"],
+  bedroom:["ดูรอบห้องนอน","เตียงนุ่มรอคุณอยู่ นอนหลับให้สบายนะ"],kitchen:["ดูรอบห้องครัว","เตาอุ่น ๆ พร้อมทำอาหารเมื่อคุณมีวัตถุดิบ"],
+  dining:["ดูโต๊ะอาหาร","โต๊ะยาวสะอาดตา ถ้ามีอาหารที่ทำไว้ก็นั่งกินได้เลย"],living:["ดูรอบห้องนั่งเล่น","โซฟานุ่มชวนให้นั่งพัก ของตกแต่งที่คุณแขวนไว้ก็อยู่ที่นี่"],
+  guest:["ดูรอบห้องรับแขก","ชุดรับแขกพร้อมต้อนรับเสมอ"],bath:["ดูรอบห้องน้ำ","น้ำในโอ่งเย็นใส ลองอาบให้สบายตัว"],study:["ดูโต๊ะทำงาน","กองงานรอคุณอยู่ ทำงานแล้วได้เหรียญ แต่อย่าหักโหมนะ"],
+  forest:["ค้นกองใบไม้"],field:["คลำหาในพงหญ้า"],creek:["ควานหาใต้น้ำ"],cave:["คลำผนังถ้ำ"],hill:["ค้นหาบนกิ่งไม้"],sea:["เดินเลียบชายหาด"],
+  road1:["มองดูข้างทาง","ข้างทางมีทุ่งโล่ง ลมพัดเบา ๆ เดินต่อไปอีกหน่อยนะ"],
+  road2:["ชะโงกดูใต้สะพาน","น้ำใต้สะพานใสจนเห็นก้อนกรวด แต่ไม่มีอะไรให้เก็บ"],
+  road3:["มองดูข้างทาง","ข้างทางมีป้ายไม้เก่า ๆ ชี้ไปทางเมือง เดินต่อได้เลย"],
+  town:["เดินชมลานเมือง","เด็ก ๆ วิ่งเล่นรอบน้ำพุ ผู้คนยิ้มแย้ม ลองแวะตลาดหรือร้านตีเหล็กดูนะ"],
+  market:["เดินชมตลาด","แม่ค้าเรียกชวนให้ซื้อของ ลองดูที่เมนูซื้อและเมนูขายด้านล่างได้"],
+  smith:["ดูเตาเหล็ก","เตาเหล็กร้อนระอุ ช่างตีเหล็กพยักหน้าให้คุณ ลองดูเมนูซื้อและเมนูขายได้"],
+  shop:["ดูชั้นวางของ","ชั้นวางเต็มไปด้วยขวดยาและของจุกจิก ลองดูเมนูซื้อและเมนูขายได้"],
+  dungeon:["ส่องดูรอบห้อง","ผนังหินเย็นเฉียบ มีรอยสลักเก่า ๆ ลองเดินลึกเข้าไปดู"]
+};
+
+/* ---------- บ้าน: สวน และห้องต่าง ๆ ---------- */
+const IN=["hall","bedroom","kitchen","dining","living","guest","bath","study"];
+const GUESTS=["ลุงทอง","ป้าแดง","หมอยาป่า","คุณยายบัว"];
+const ROOMS={bedroom:["นอนหลับค้างคืน"],kitchen:["ดูอาหารที่ทำได้"],dining:["กินข้าว"],living:["นั่งผ่อนคลาย"],guest:["ต้อนรับแขก","เสิร์ฟอาหารให้แขก"],bath:["อาบน้ำ"],study:[]};
+S.sizzle=()=>noise(4000,1.5,.12);
+function homeNotes(){
+  let s="";
+  if(here==="home"){const n=plots.filter(q=>q.g===0).length;if(n)s+="มีผักพร้อมเก็บ "+n+" แปลง "}
+  if(here==="hall"&&visitor){s+="มีเสียงเคาะประตู "+visitor+"มาเยี่ยม รออยู่ที่ห้องรับแขก ";later(()=>[0,.3].forEach(a=>tone(250,.1,a,.4,150)),1500)}
+  if((IN.includes(here)||here==="home")&&dirt>=4)s+="ตัวคุณเลอะเทอะ ไปอาบน้ำที่ห้องน้ำได้ ";
+  return s;
+}
+function growTick(){plots.forEach(q=>{if(q.g>0&&q.w){q.g--;q.w=false}})}
+const desc=q=>q.g<0?(q.t?"ว่าง พรวนดินแล้ว":"ว่าง ยังไม่พรวนดิน"):q.g>0?"กำลังโต อีก "+q.g+" ครั้ง "+(q.w?"รดน้ำแล้ว":"ยังไม่รดน้ำ")+(q.f?" ใส่ปุ๋ยแล้ว":""):"พร้อมเก็บ";
+function renderGarden(fk){
+  const box=$("garden");if(here!=="home")return box.replaceChildren();
+  let btns;
+  if(plotSel===null){
+    btns=plots.map((q,i)=>mkBtn("แปลงที่ "+(i+1)+" "+desc(q),()=>{plotSel=i;renderGarden("back");say("แปลงที่ "+(i+1)+" "+desc(q))},i));
+  }else{
+    const i=plotSel,q=plots[i],n=i+1,A=[];
+    const done=(k,msg)=>{save();say(msg);renderGarden(k)};
+    A.push(["กลับไปเลือกแปลง",()=>{plotSel=null;renderGarden(i);say("กลับมาเลือกแปลง")},"back"]);
+    if(q.g<0&&!q.t)A.push(["พรวนดิน",()=>{q.t=true;dirt++;tone(180,.15,0,.3,90);done("p","พรวนดินแปลงที่ "+n+" แล้ว ดินร่วนซุย พร้อมปลูก")},"t"]);
+    if(q.g<0&&q.t)A.push(["ปลูกผัก (ใช้เมล็ด 1)",()=>{
+      if(!loot["เมล็ดผัก"])return say("ยังไม่มีเมล็ดผัก ไปซื้อที่ตลาดในเมืองก่อนนะ");
+      take("เมล็ดผัก");q.g=3;q.w=false;q.f=false;done("w","หยอดเมล็ดลงดินแล้ว ต่อไปรดน้ำ และใส่ปุ๋ยได้ ผักจะโตเมื่อรดน้ำแล้วเดินทางหรือนอนหลับ")},"p"]);
+    if(q.g>0&&!q.w)A.push(["รดน้ำ",()=>{q.w=true;noise(2500,.8,.25);done("f","รดน้ำแปลงที่ "+n+" แล้ว ผักจะโตตอนเดินทางอีกครั้งหรือนอนหลับ")},"w"]);
+    if(q.g>0&&!q.f)A.push(["ใส่ปุ๋ย (ใช้ปุ๋ย 1)",()=>{
+      if(!have("ปุ๋ย"))return say("ยังไม่มีปุ๋ย ซื้อปุ๋ยคอกที่ตลาด หรือทำปุ๋ยหมักจากผักที่แท็บคราฟต์");
+      pay("ปุ๋ย",1);q.f=true;q.g=Math.max(1,q.g-1);done("f","ใส่ปุ๋ยแล้ว ผักโตเร็วขึ้น และจะได้ผักเพิ่มตอนเก็บ")},"f"]);
+    if(q.g===0)A.push(["เก็บผัก",()=>{
+      const x=Array.from({length:q.f?5:3},()=>gain(FINDS.home));q.g=-1;q.t=false;q.w=false;q.f=false;
+      done("back","เก็บผักจากแปลงที่ "+n+" ได้ "+x.join(" ")+" ดินแปลงนี้ต้องพรวนใหม่ก่อนปลูกรอบหน้า")},"h"]);
+    A.push(["ดูสถานะแปลง",()=>say("แปลงที่ "+n+" "+desc(q)),"s"]);
+    btns=A.map(([t,f,k])=>mkBtn(t,f,k));
+  }
+  box.replaceChildren(...btns);focusKey(btns,fk);
+}
+function roomAct(i){
+  stopAll();const ok=(f=[523,659,784])=>f.forEach((x,k)=>tone(x,.3,k*.15,.15));
+  if(here==="bedroom"){hp=MAXHP;tired=0;growTick();[523,440,392].forEach((f,k)=>tone(f,.8,k*.6,.1));
+    return say("คุณนอนหลับสบายตลอดคืน ตื่นมาพลังเต็ม หายเหนื่อย"+(plots.some(q=>q.g===0)?" ผักบางแปลงโตพร้อมเก็บแล้ว":plots.some(q=>q.g>0)?" ผักที่รดน้ำไว้โตขึ้นนิดหน่อย":""))}
+  if(here==="kitchen"){S.sizzle();const can=Object.keys(RECIPES).filter(n=>FOODS.includes(n)&&Object.entries(RECIPES[n]).every(([c,m])=>have(c)>=m));
+    return say(can.length?"ตอนนี้ทำได้ "+can.join(" ")+" กดปุ่มของอาหารด้านล่างเพื่อทำได้เลย":"ยังทำอาหารอะไรไม่ได้ ลองเก็บผัก ปลา เห็ด หรือเนื้อมาก่อน")}
+  if(here==="dining"){const f=FOODS.find(x=>loot[x]);if(!f)return say("ยังไม่มีอาหารที่ทำไว้ ไปทำที่ห้องครัวก่อนนะ");
+    take(f);hp=MAXHP;tired=0;buff+=5;save();ok();return say("คุณนั่งกิน"+f+"ที่โต๊ะอาหารอย่างเอร็ดอร่อย พลังเต็ม กิจกรรมเก็บของ "+buff+" ครั้งต่อไป กดครั้งเดียวได้เลย")}
+  if(here==="living"){tired=0;hp=Math.min(MAXHP,hp+2);[587,659,880,784,659].forEach((f,k)=>tone(f,.45,k*.45,.1));save();
+    const d=Object.keys(deco);return say("คุณนั่งพักบนโซฟานุ่ม ๆ หายเหนื่อย"+(d.length?" มี"+d.join(" ")+"แกว่งไกวเบา ๆ ให้ฟัง":" ลองซื้อของตกแต่งมาแขวนไว้ที่นี่สิ"))}
+  if(here==="bath"){dirt=0;hp=Math.min(MAXHP,hp+3);S.water();save();return say("คุณอาบน้ำเย็นสบาย ตัวสะอาดสดชื่น")}
+  if(here==="study"){if(tired>=3)return say("คุณเหนื่อยเกินไปแล้ว ไปพักที่ห้องนั่งเล่น หรือนอนก่อนนะ");
+    tired++;const pay=4+Math.random()*5|0;coins+=pay;save();[0,.12,.24].forEach(a=>tone(1800,.05,a,.15));
+    return say("คุณนั่งทำงานที่โต๊ะ ได้ค่าจ้าง "+pay+" เหรียญ ใส่กระเป๋าแล้ว มีทั้งหมด "+coins+(tired>=3?" เริ่มเหนื่อยแล้ว พักสักหน่อยนะ":""))}
+  if(here==="guest"){
+    if(!visitor)return say("ตอนนี้ยังไม่มีแขกมาเยี่ยม ลองออกไปเดินเล่นแล้วกลับมาใหม่");
+    if(dirt>=3)return say("ตัวคุณเลอะเทอะเกินไป ไปอาบน้ำที่ห้องน้ำก่อนนะ");
+    const n=Object.keys(deco).length,who=visitor;let pay,extra="";
+    if(i===2){const f=FOODS.find(x=>loot[x]);if(!f)return say("ไม่มีอาหารให้เสิร์ฟ ไปทำที่ห้องครัวก่อนนะ");take(f);pay=12+n*4;const g=FINDS.home[Math.random()*4|0];loot[g]=(loot[g]||0)+2;extra=" และให้"+g+" 2 ชิ้นเป็นของฝาก"}
+    else pay=4+n*3;
+    coins+=pay;visitor=null;save();ok();
+    return say("คุณต้อนรับ"+who+"อย่างอบอุ่น"+(i===2?" เสิร์ฟอาหารให้ด้วย":"")+" "+who+"ให้เหรียญ "+pay+" เหรียญใส่กระเป๋า"+extra+(n?" ห้องที่ตกแต่งไว้สวยทำให้แขกประทับใจ":""));
+  }
+}
+
+/* ---------- ห้องทำงาน ---------- */
+let orders=[],studyMode=null;
+const ORD=["พวงมาลัย","โมบายหอย","ผัดผักรวม","แกงปลา","กล้วยปิ้ง","ไม้เท้าไผ่","เนื้อย่าง","ต้มเห็ด","หอกหิน","โคมผลึก","ปุ๋ยหมัก"];
+const pick=a=>a[Math.random()*a.length|0];
+function newOrder(){const item=pick(ORD),n=Math.random()<.4?2:1;return{c:pick(GUESTS),item,n,reward:Math.round(PRICE[item]*n*2.2)}}
+function fillOrders(){while(orders.length<3)orders.push(newOrder())}
+const JOBS=[
+  {n:"เขียนจดหมายให้ชาวบ้าน",lo:5,hi:7,msg:"คุณเขียนจดหมายถึงญาติของชาวบ้านจนเสร็จ"},
+  {n:"ทำบัญชีให้ร้านค้า",lo:6,hi:9,msg:"คุณรวมตัวเลขในสมุดบัญชีจนลงตัว"},
+  {n:"ถักตะกร้าไม้ไผ่ (ใช้หน่อไม้ 1)",lo:10,hi:14,cat:"หน่อไม้",msg:"คุณจักตอกไม้ไผ่ถักเป็นตะกร้าใบสวย"}
+];
+function work(j){
+  if(tired>=3)return say("คุณเหนื่อยเกินไปแล้ว ไปพักที่ห้องนั่งเล่น กินข้าว หรือนอนก่อนนะ");
+  if(j.cat&&!have(j.cat))return say("งานนี้ต้องใช้หน่อไม้ 1 ชิ้น คุณยังไม่มี");
+  if(j.cat)pay(j.cat,1);
+  tired++;const p=j.lo+Math.random()*(j.hi-j.lo+1)|0;coins+=p;save();[0,.12,.24].forEach(a=>tone(1800,.05,a,.15));
+  say(j.msg+" ได้ค่าจ้าง "+p+" เหรียญ ใส่กระเป๋าแล้ว มีทั้งหมด "+coins+" เหรียญ"+(tired>=3?" เริ่มเหนื่อยแล้ว พักสักหน่อยนะ":""));
+}
+function deliver(i){
+  const o=orders[i],have_=loot[o.item]||0;
+  if(have_<o.n)return say("ยังส่งไม่ได้ "+o.c+"สั่ง"+o.item+" "+o.n+" ชิ้น คุณมี "+have_+" ชิ้น");
+  for(let k=0;k<o.n;k++)take(o.item);
+  if(!loot[o.item]){if(weapon===o.item)weapon="";if(armor===o.item)armor=""}
+  coins+=o.reward;orders[i]=newOrder();save();[523,659,784].forEach((f,k)=>tone(f,.3,k*.15,.15));
+  say("คุณส่ง"+o.item+"ให้"+o.c+" ได้ค่าตอบแทน "+o.reward+" เหรียญ ใส่กระเป๋าแล้ว มีทั้งหมด "+coins+" เหรียญ มีออเดอร์ใหม่เข้ามาแล้ว");
+}
+function questList(){
+  const L=[];
+  const gq=quest===0?["ยังไม่ได้เจอคุณยาย","ไปที่ลำธารแล้วกดคุยกับคุณยายบัว"]:quest===1?["ตามหาหวีไม้","คุณยายบอกว่าอยู่ในที่เย็น ๆ ที่มีน้ำหยด ลองกดสำรวจที่ถ้ำ"]:quest===2?["ได้หวีไม้แล้ว","เอาไปคืนคุณยายที่ลำธาร"]:!flags.lamp?["คืนหวีแล้ว","คุยกับคุณยายอีกครั้งเพื่อรับตะเกียง"]:["สำเร็จแล้ว",""];
+  L.push(["คุณยายบัว ที่ลำธาร",...gq]);
+  Object.keys(NPC).forEach(k=>{const q=NPC[k],s=npcq[k]||0;
+    L.push([q.n+" ที่"+P[k].n,s===0?"ยังไม่ได้คุยด้วย":s===1?"ต้องการ "+q.need.map(([x,n])=>x+" "+n+" คุณมี "+(CAT[x]?have(x):(loot[x]||0))).join(" "):"สำเร็จแล้ว",s===0?"ไปที่"+P[k].n+"แล้วกดคุย":s===1?"เตรียมให้ครบแล้วไปส่งที่"+P[k].n:""])});
+  L.push(["แผนที่และวิหารโบราณ",flags.crown?"สำเร็จแล้ว ได้มงกุฎโบราณ":"แผนที่ "+flags.map+" จาก 3 ชิ้น "+(flags.lamp?"มีตะเกียงแล้ว":"ยังไม่มีตะเกียง"),flags.crown?"":flags.map>=3&&flags.lamp?"เปิดประตูวิหารบนยอดเขาได้แล้ว สู้ยักษ์หินที่ชั้น 3":"รวบรวมแผนที่จากลุงทอง ป้าแดง หมอยาป่า และขอตะเกียงจากคุณยายบัว"]);
+  L.push(["ของที่ระลึก",bag.length+" จาก "+TOTAL+" ชิ้น",bag.length<TOTAL?"กดสำรวจตามสถานที่ต่าง ๆ":quest===3?"กลับไปหน้าบ้านเพื่อจบการผจญภัย":"อย่าลืมช่วยคุณยายที่ลำธารด้วย"]);
+  return L;
+}
+function renderStudy(fk){
+  const box=$("study");if(here!=="study")return box.replaceChildren();
+  let btns;
+  if(studyMode===null){
+    btns=[mkBtn("งานประจำ เหนื่อย "+tired+" จาก 3",()=>{studyMode="job";renderStudy("back");say("งานประจำ เลือกงานที่อยากทำ เหนื่อย "+tired+" จาก 3")},"job"),
+      mkBtn("งานสั่งทำ "+orders.length+" รายการ",()=>{studyMode="order";renderStudy("back");say("งานสั่งทำ ส่งของที่ชาวบ้านสั่งเพื่อรับค่าตอบแทนสูงกว่าขายเอง")},"order"),
+      mkBtn("สมุดภารกิจ",()=>{studyMode="board";renderStudy("back");say("สมุดภารกิจ เลือกดูทีละเรื่อง")},"board")];
+  }else{
+    btns=[mkBtn("กลับไปเลือกเมนู",()=>{const m=studyMode;studyMode=null;renderStudy(m);say("กลับมาที่เมนูห้องทำงาน")},"back")];
+    if(studyMode==="job")JOBS.forEach((j,i)=>btns.push(mkBtn(j.n+" ได้ "+j.lo+" ถึง "+j.hi+" เหรียญ",()=>{work(j);renderStudy(i)},i)));
+    if(studyMode==="order")orders.forEach((o,i)=>btns.push(mkBtn(o.c+"สั่ง"+o.item+" "+o.n+" ชิ้น ค่าตอบแทน "+o.reward+" เหรียญ "+((loot[o.item]||0)>=o.n?"ส่งได้":"ยังขาด"),()=>{deliver(i);renderStudy("o"+i)},"o"+i)));
+    if(studyMode==="board")questList().forEach(([t,s,hint],i)=>btns.push(mkBtn(t+" "+s,()=>say(t+" "+s+" "+hint),i)));
+  }
+  box.replaceChildren(...btns);focusKey(btns,fk);
+}
+
+/* ---------- ทางไปเมือง และงานรับจ้างในลานเมือง ---------- */
+const FISH=["creek","road2"];
+FINDS.road2=FINDS.creek;
+FOES.road3=[["โจรกระจอก",14,"เหรียญโบราณ",[1,3]],["โจรหนวดเฟิ้ม",18,"แร่เหล็ก",[2,3]]];
+SHOPS.road1={name:"พ่อค้าเร่",buys:[...FOODMAT,...FINDS.field,...FINDS.sea.slice(0,3)],sells:["ยาชูกำลัง","เมล็ดผัก","ปุ๋ยคอก","ใบกะเพรา"]};
+function townJob(i){
+  if(tired>=3)return say("คุณเหนื่อยเกินไปแล้ว กลับไปพักที่บ้านหรือกินอะไรสักหน่อยนะ");
+  tired++;let p,t,extra="";
+  if(i===1){p=5+Math.random()*4|0;[0,.35,.7].forEach(a=>tone(120,.15,a,.4,80));t="คุณช่วยแบกกระสอบจากเกวียนเข้าร้านจนหมด"}
+  else if(i===2){p=4+Math.random()*4|0;noise(3000,.5,.2);t="คุณเดินแจกใบปลิวให้ผู้คนในลาน";
+    if(Math.random()<.3){loot["เมล็ดผัก"]=(loot["เมล็ดผัก"]||0)+1;extra=" เจ้าของร้านให้เมล็ดผักหนึ่งห่อเป็นของขวัญ"}}
+  else{p=2+Math.random()*13|0;[523,659,784,659,523].forEach((f,k)=>tone(f,.3,k*.3,.15));t="คุณร้องเพลงกลางลาน "+(p>9?"ผู้คนปรบมือกันยกใหญ่":p>5?"มีคนหยุดฟังและโยนเหรียญให้":"มีคนโยนเหรียญให้ไม่กี่คน แต่ก็สนุกดี")}
+  coins+=p;save();
+  say(t+" ได้ "+p+" เหรียญ ใส่กระเป๋าแล้ว มีทั้งหมด "+coins+extra+(tired>=3?" เริ่มเหนื่อยแล้ว":""));
+}
+
+/* ---------- เวลาเดินระหว่างสถานที่ ---------- */
+let speed=1,walking=false,walkTimer;
+const ROADS=["road1","road2","road3"],TOWN=["town","market","smith","shop"];
+function travelTime(a,b){
+  const ia=IN.includes(a),ib=IN.includes(b);
+  if(ia&&ib)return 1.5;if(ia||ib)return 2;
+  if(a==="dungeon"||b==="dungeon")return 4;
+  if(ROADS.includes(a)||ROADS.includes(b))return 6;
+  if(TOWN.includes(a)&&TOWN.includes(b))return 2.5;
+  return 4;
+}
+function go2(k){
+  if(walking)return;
+  const secs=travelTime(here,k)*speed;
+  if(secs<.5){here=k;arrive("",true);return}
+  walking=true;paths().forEach(b=>b.disabled=true);stopAll();
+  say("กำลังเดินไป"+P[k].n+" ใช้เวลาประมาณ "+Math.round(secs)+" วินาที");
+  for(let t=2;t<secs*2;t++)tone(t%2?150:130,.12,t*.5,.22,90);
+  walkTimer=setTimeout(()=>{walking=false;here=k;arrive("",true)},secs*1000);
+}
+const SPEEDS=[[1,"ปกติ"],[.4,"เร็ว"],[0,"ข้ามการเดิน"]];
+function updateSpeed(){$("speed").textContent="ความเร็วการเดิน: "+(SPEEDS.find(s=>s[0]===speed)||SPEEDS[0])[1]}
+$("speed").onclick=()=>{
+  stopAll();const i=SPEEDS.findIndex(s=>s[0]===speed);speed=SPEEDS[(i+1)%SPEEDS.length][0];save();updateSpeed();
+  say("ความเร็วการเดิน "+SPEEDS.find(s=>s[0]===speed)[1]+(speed===1?" ทางไปเมืองรวมประมาณ 24 วินาที":speed?" เดินเร็วขึ้นกว่าครึ่ง":" ไปถึงทันที"));
+};

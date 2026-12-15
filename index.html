@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>เดินเล่นผจญภัย</title>
+<meta name="claude:search" content="เกมผจญภัยแบบฟังเสียงสำหรับคนตาบอดและผู้มีสายตาเลือนราง เลือกทางเดินไปป่า ลำธาร ถ้ำ ภูเขา ทะเล และเก็บของที่ระลึก ไม่มีแพ้ ปุ่มใหญ่ สีตัดกันชัด audio adventure game">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<h1>เดินเล่นผจญภัย</h1>
+<p id="msg">ออกเดินทางจากบ้าน ไปฟังเสียงตามที่ต่าง ๆ หาของที่ระลึกให้ครบ 6 ชิ้น และช่วยคุณยายริมลำธาร ไม่มีแพ้ ไม่จับเวลา เลือกวิธีฟังด้านล่าง</p>
+<div id="live" aria-live="assertive" style="position:absolute;left:-9999px"></div>
+<button class="go" id="tts">เริ่ม ให้เกมพูดเอง</button>
+<button class="go" id="sr">เริ่ม ใช้โปรแกรมอ่านหน้าจอ</button>
+<div role="tabpanel" id="p0" aria-labelledby="t0" hidden>
+<button class="go p" hidden></button>
+<button class="go p" hidden></button>
+<button class="go p" hidden></button>
+<button class="go p" hidden></button>
+<button class="go p" hidden></button>
+<button class="go p" hidden></button>
+<button class="go p" hidden></button>
+<button class="go p" hidden></button>
+
+<button id="listen" hidden>ฟังทางข้างหน้า</button>
+<button id="again" hidden>ฟังอีกครั้ง</button>
+</div>
+<div role="tabpanel" id="p3" aria-labelledby="t3" hidden>
+<button id="talk" hidden>คุยกับคุณยาย</button>
+<button class="go" id="do" hidden></button>
+<button class="go" id="x1" hidden></button>
+<button class="go" id="x2" hidden></button>
+<button class="go" id="x3" hidden></button>
+<div id="guess" hidden>
+<button class="go" id="left">ดังข้างซ้าย</button>
+<button class="go" id="right">ดังข้างขวา</button>
+</div>
+<button id="look" hidden>สำรวจรอบ ๆ</button>
+<div id="shop" hidden></div>
+<div id="garden" hidden></div>
+<div id="cook" hidden></div>
+<div id="study" hidden></div>
+</div>
+<div role="tabpanel" id="p4" aria-labelledby="t4" hidden>
+<div id="craft"></div>
+</div>
+<div role="tabpanel" id="p1" aria-labelledby="t1" hidden>
+<div id="items"></div>
+<button id="bag" hidden>อ่านของทั้งหมด</button>
+</div>
+<div role="tabpanel" id="p2" aria-labelledby="t2" hidden>
+<button id="speed">ความเร็วการเดิน: ปกติ</button>
+<button id="help">วิธีเล่น</button>
+<button id="reset" hidden>เริ่มใหม่</button>
+</div>
+<div id="tabs" role="tablist" aria-label="เมนูเกม" hidden>
+<button role="tab" id="t0" aria-controls="p0" aria-selected="true">ผจญภัย</button>
+<button role="tab" id="t3" aria-controls="p3" aria-selected="false" tabindex="-1">กระทำ</button>
+<button role="tab" id="t1" aria-controls="p1" aria-selected="false" tabindex="-1">กระเป๋า</button>
+<button role="tab" id="t4" aria-controls="p4" aria-selected="false" tabindex="-1">คราฟต์</button>
+<button role="tab" id="t2" aria-controls="p2" aria-selected="false" tabindex="-1">ตัวเลือก</button>
+</div>
+<script src="places.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
