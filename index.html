@@ -9,6 +9,7 @@
 </head>
 <body>
 <h1>เดินเล่นผจญภัย</h1>
+<button id="clock" hidden></button>
 <p id="msg">ออกเดินทางจากบ้าน ไปฟังเสียงตามที่ต่าง ๆ หาของที่ระลึกให้ครบ 6 ชิ้น และช่วยคุณยายริมลำธาร ไม่มีแพ้ ไม่จับเวลา เลือกวิธีฟังด้านล่าง</p>
 <div id="live" aria-live="assertive" style="position:absolute;left:-9999px"></div>
 <button class="go" id="tts">เริ่ม ให้เกมพูดเอง</button>
@@ -37,6 +38,7 @@
 <button class="go" id="right">ดังข้างขวา</button>
 </div>
 <button id="look" hidden>สำรวจรอบ ๆ</button>
+<div id="ground" hidden></div>
 <div id="shop" hidden></div>
 <div id="garden" hidden></div>
 <div id="cook" hidden></div>
@@ -62,6 +64,7 @@
 <button role="tab" id="t4" aria-controls="p4" aria-selected="false" tabindex="-1">สถานะ</button>
 <button role="tab" id="t2" aria-controls="p2" aria-selected="false" tabindex="-1">ตัวเลือก</button>
 </div>
+<button class="go" id="revive" hidden>ฟื้นขึ้นมาที่ห้องนอน</button>
 <script src="places.js"></script>
 <script src="game.js"></script>
 </body>
