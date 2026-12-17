@@ -64,7 +64,7 @@ function load(){
   return false;
 }
 
-/* ---------- สถานะผู้เล่น (เต็ม 100) เปลี่ยนตามการกระทำ ไม่ใช่ตามเวลาจริง ---------- */
+/* ---------- สถานะผู้เล่น (เต็ม 100) เปลี่ยนตามการกระทำ และเปลี่ยนเองตามเวลาทีละ 1 ---------- */
 const newStats=()=>({food:100,water:100,energy:100,weary:0,sleepy:0});
 let st=newStats();
 function adj(change){for(const k in change)st[k]=Math.max(0,Math.min(100,st[k]+change[k]))}
@@ -83,19 +83,22 @@ function needs(){
 function weak(){return st.food<=0?"คุณหิวมาก กินอะไรก่อนนะ":st.water<=0?"คุณกระหายน้ำมาก ดื่มน้ำก่อนนะ":st.energy<=0?"คุณหมดพลัง กินอาหารหรือนั่งพักก่อนนะ":st.sleepy>=100?"คุณง่วงมาก ไปนอนก่อนนะ":""}
 const statusText=()=>"สถานะของคุณ เต็ม 100 "+STATS().map(([n,v])=>n+" "+v).join(" ")+" "+needs();
 const WATER=["home","kitchen","dining","bath","creek","town"],RICE=["home","kitchen","dining"];
-// เลือดและพลังฟื้นเองช้า ๆ ทุก REGEN_MS (หยุดตอนต่อสู้) ไม่พูดแทรก
-const REGEN_MS=10000,REGEN=2;
+// ทุก REGEN_MS: เลือด พลัง ง่วง +1 ความอิ่ม น้ำ เหนื่อย ล้า -1 (หยุดตอนต่อสู้และตอนพับหน้าจอ) ไม่พูดแทรก
+const REGEN_MS=10000;
+const statLabel=i=>{const [n,v]=STATS()[i];return n+" "+v+"%"};
 let regenTimer;
 function regen(){
-  if(fight||(hp>=MAXHP&&st.energy>=100))return;
-  hp=Math.min(MAXHP,hp+REGEN);adj({energy:REGEN});save();
-  [...$("stats").children].slice(0,2).forEach((b,i)=>{
-    const [n,v]=STATS()[i];
-    if(b!==document.activeElement)b.textContent=n+" "+v+" จาก 100";
+  if(fight||document.hidden)return;
+  hp=Math.min(MAXHP,hp+1);
+  tired=Math.max(0,Math.min(100,tired)-1);
+  adj({energy:1,food:-1,water:-1,weary:-1,sleepy:1});
+  save();
+  [...$("stats").children].slice(0,STATS().length).forEach((b,i)=>{
+    if(b!==document.activeElement)b.textContent=statLabel(i);
   });
 }
 function renderStatus(fk){
-  const btns=STATS().map(([n,v],i)=>mkBtn(n+" "+v+" จาก 100",()=>say(n+" "+v+" จาก 100"),i));
+  const btns=STATS().map((_,i)=>mkBtn(statLabel(i),()=>say(statLabel(i)),i));
   if(WATER.includes(here))btns.push(mkBtn("ดื่มน้ำ",()=>{adj({water:100});noise(1800,.6,.2);save();say("คุณดื่มน้ำเย็นชื่นใจ น้ำในตัวเต็มแล้ว");renderStatus("water")},"water"));
   if(RICE.includes(here))btns.push(mkBtn("กินข้าวสวยที่บ้าน",()=>{adj({food:30});save();say("คุณกินข้าวสวยร้อน ๆ ความอิ่มตอนนี้ "+st.food);renderStatus("rice")},"rice"));
   $("stats").replaceChildren(...btns);focusKey(btns,fk);
