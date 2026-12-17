@@ -55,11 +55,11 @@ function say(text){
 const readTime=t=>Math.min(9000,1000+t.length*75);
 
 /* ---------- บันทึก ---------- */
-function save(){if(dead)return;try{localStorage.setItem(KEY,JSON.stringify({pend,gmin,bottle,st,here,bag,quest,loot,buff,deco,hp,plots,dirt,tired,visitor,orders,speed,weapon,armor,flags,npcq,coins}))}catch(e){}}
+function save(){if(dead)return;try{localStorage.setItem(KEY,JSON.stringify({pend,gmin,bottle,st,here,bag,quest,loot,buff,deco,hp,plots,dirt,tired,visitor,orders,speed,weapon,armor,flags,npcq,coins,cut}))}catch(e){}}
 function load(){
   try{
     const d=JSON.parse(localStorage.getItem(KEY));
-    if(d&&P[d.here]&&Array.isArray(d.bag)){here=d.here;bag=d.bag;quest=d.quest||0;bottle=d.bottle||0;gmin=d.gmin??480;pend=d.pend||{};loot=d.loot||{};buff=d.buff||0;deco=d.deco||{};hp=d.hp||MAXHP;plots=(d.plots||[{g:d.grow??-1}]).map(q=>({g:q.g,t:q.t??q.g>=0,w:!!q.w,f:!!q.f}));dirt=d.dirt||0;tired=d.tired||0;visitor=d.visitor||null;orders=d.orders||[];speed=d.speed??1;weapon=d.weapon||"";armor=d.armor||"";flags=d.flags||flags;npcq=d.npcq||{};coins=d.coins??20;st={...newStats(),...d.st};if(!d.st){hp=MAXHP;tired=Math.min(100,tired*30)}return true}
+    if(d&&P[d.here]&&Array.isArray(d.bag)){here=d.here;bag=d.bag;quest=d.quest||0;bottle=d.bottle||0;gmin=d.gmin??480;pend=d.pend||{};loot=d.loot||{};buff=d.buff||0;deco=d.deco||{};hp=d.hp||MAXHP;plots=(d.plots||[{g:d.grow??-1}]).map(q=>({g:q.g,t:q.t??q.g>=0,w:!!q.w,f:!!q.f}));dirt=d.dirt||0;tired=d.tired||0;visitor=d.visitor||null;orders=d.orders||[];speed=d.speed??1;weapon=d.weapon||"";armor=d.armor||"";flags=d.flags||flags;npcq=d.npcq||{};coins=d.coins??20;cut=d.cut||{};st={...newStats(),...d.st};if(!d.st){hp=MAXHP;tired=Math.min(100,tired*30)}return true}
   }catch(e){}
   return false;
 }
@@ -136,7 +136,7 @@ const paths=()=>[...document.querySelectorAll(".p")];
 function arrive(intro="",walked=false){
   stopAll();resetAsked=false;fight=null;$("guess").hidden=true;
   const moved=walked&&!(IN.includes(prev)&&IN.includes(here));
-  if(moved){adj({food:-1,water:-2,weary:3,sleepy:1});for(let i=0;i<15;i++)step();growTick();dfloor=0;if(here==="home"&&!visitor&&Math.random()<.5)visitor=GUESTS[Math.random()*GUESTS.length|0]}
+  if(moved){adj({food:-1,water:-2,weary:3,sleepy:1});for(let i=0;i<15;i++)step();growTick();regrow();dfloor=0;if(here==="home"&&!visitor&&Math.random()<.5)visitor=GUESTS[Math.random()*GUESTS.length|0]}
   const p=P[here];
   clearTimeout(walkTimer);walking=false;
   paths().forEach((b,i)=>{const k=p.to[i];b.hidden=!k;b.disabled=false;if(k){b.textContent="ไป"+P[k].n;b.onclick=()=>{prev=here;if(k==="dungeon"&&!(flags.map>=3&&flags.lamp)){stopAll();return say("ประตูวิหารปิดสนิท ต้องมีชิ้นส่วนแผนที่ครบ 3 ชิ้น และตะเกียงของคุณยายบัว ตอนนี้มีแผนที่ "+flags.map+" ชิ้น "+(flags.lamp?"มีตะเกียงแล้ว":"ยังไม่มีตะเกียง"))}go2(k)}}});
@@ -167,8 +167,8 @@ function arrive(intro="",walked=false){
 /* ---------- ใช้ของ / คราฟต์ ---------- */
 let buff=0,deco={};
 const SEA=["ปลาทู","ปลากะพง","ปลาหมึก","กุ้งทะเล","ปูม้า"];
-const CAT={"หญ้า":["หญ้า"],"น้ำ":["น้ำ"],"ดิน":["ดิน"],"กรวด":["กรวด"],"ปลา":[...FINDS.creek.slice(0,4),...SEA],"เนื้อ":["เนื้อหมูป่า","เนื้อไก่ป่า"],"ผัก":FINDS.home,"เห็ด":FINDS.cave,"หน่อไม้":FINDS.forest,"ดอกไม้":FINDS.field,"หอย":FINDS.sea.slice(0,3),"หิน":FINDS.hill,"แร่":["แร่เหล็ก","แร่ไมกาวิบวับ"],"ขน":["ขนแพะ","ขนห่าน"],"เกล็ด":["เกล็ดงู"],"หนัง":["หนังเสือ"],"ผลึก":["ผลึกเรืองแสง"],"ปุ๋ย":["ปุ๋ยคอก","ปุ๋ยหมัก"],"เหรียญ":["เหรียญโบราณ"],"กล้วย":["กล้วยป่า"],"แก้ว":["แก้วทะเล"],"ทะเล":SEA.slice(1)};
-const RECIPES={"ตุ๊กตาหญ้า":{"หญ้า":3},"กระถางดิน":{"ดิน":2,"น้ำ":1},"โหลกรวด":{"กรวด":3},"ปุ๋ยหมัก":{"ผัก":2},"โคมผลึก":{"ผลึก":2},"เครื่องรางโบราณ":{"เหรียญ":3},"ไม้เท้าไผ่":{"หน่อไม้":2},"หอกหิน":{"หน่อไม้":1,"หิน":2},"ดาบแร่เหล็ก":{"แร่":3,"หน่อไม้":1,"ขน":1},"เกราะเกล็ดงู":{"เกล็ด":2,"ขน":1},"เกราะหนังเสือ":{"หนัง":1,"ขน":1},"กล้วยปิ้ง":{"กล้วย":1},"ซีฟู้ดย่าง":{"ทะเล":2,"ผัก":1},"ผัดผักรวม":{"ผัก":3},"สร้อยแก้วทะเล":{"แก้ว":1,"หอย":1},"เนื้อย่าง":{"เนื้อ":1,"ผัก":1},"แกงปลา":{"ปลา":1,"ผัก":1},"ต้มเห็ด":{"เห็ด":2,"ผัก":1},"แกงหน่อไม้":{"หน่อไม้":1,"ผัก":1},"พวงมาลัย":{"ดอกไม้":3},"โมบายหอย":{"หอย":2,"หิน":1}};
+const CAT={"หญ้า":["หญ้า"],"น้ำ":["น้ำ"],"ดิน":["ดิน"],"กรวด":["กรวด"],"ปลา":[...FINDS.creek.slice(0,4),...SEA],"เนื้อ":["เนื้อหมูป่า","เนื้อไก่ป่า"],"ผัก":FINDS.home,"เห็ด":FINDS.cave,"หน่อไม้":FINDS.forest,"ดอกไม้":FINDS.field,"หอย":FINDS.sea.slice(0,3),"หิน":FINDS.hill,"แร่":["แร่เหล็ก","แร่ไมกาวิบวับ"],"ขน":["ขนแพะ","ขนห่าน"],"เกล็ด":["เกล็ดงู"],"หนัง":["หนังเสือ"],"ผลึก":["ผลึกเรืองแสง"],"ปุ๋ย":["ปุ๋ยคอก","ปุ๋ยหมัก"],"เหรียญ":["เหรียญโบราณ"],"กล้วย":["กล้วยป่า"],"แก้ว":["แก้วทะเล"],"ทะเล":SEA.slice(1),"ท่อนไม้":["ท่อนไม้"],"กิ่งไม้":["กิ่งไม้"],"ใบไม้":["ใบไม้"]};
+const RECIPES={"ตุ๊กตาหญ้า":{"หญ้า":3},"กระถางดิน":{"ดิน":2,"น้ำ":1},"โหลกรวด":{"กรวด":3},"ปุ๋ยหมัก":{"ผัก":2},"โคมผลึก":{"ผลึก":2},"เครื่องรางโบราณ":{"เหรียญ":3},"ไม้เท้าไผ่":{"หน่อไม้":2},"หอกหิน":{"หน่อไม้":1,"หิน":2},"ดาบแร่เหล็ก":{"แร่":3,"หน่อไม้":1,"ขน":1},"เกราะเกล็ดงู":{"เกล็ด":2,"ขน":1},"เกราะหนังเสือ":{"หนัง":1,"ขน":1},"กล้วยปิ้ง":{"กล้วย":1},"ซีฟู้ดย่าง":{"ทะเล":2,"ผัก":1},"ผัดผักรวม":{"ผัก":3},"สร้อยแก้วทะเล":{"แก้ว":1,"หอย":1},"เนื้อย่าง":{"เนื้อ":1,"ผัก":1},"แกงปลา":{"ปลา":1,"ผัก":1},"ต้มเห็ด":{"เห็ด":2,"ผัก":1},"แกงหน่อไม้":{"หน่อไม้":1,"ผัก":1},"พวงมาลัย":{"ดอกไม้":3},"โมบายหอย":{"หอย":2,"หิน":1},"พวงใบไม้":{"ใบไม้":3,"กิ่งไม้":1},"ตุ๊กตาไม้":{"ท่อนไม้":1,"กิ่งไม้":1},"กระบองไม้":{"ท่อนไม้":2},"โล่ไม้":{"ท่อนไม้":2,"กิ่งไม้":1},"มีด":{"แร่":1,"ท่อนไม้":1},"ขวาน":{"แร่":2,"ท่อนไม้":1}};
 const FOOD=["ยาชูกำลัง","กล้วยปิ้ง","ซีฟู้ดย่าง","ผัดผักรวม","เนื้อย่าง","แกงปลา","ต้มเห็ด","แกงหน่อไม้"];
 const have=c=>CAT[c].reduce((s,x)=>s+(loot[x]||0),0);
 function take(x){if(--loot[x]<1)delete loot[x]}
@@ -183,7 +183,7 @@ function craft(name){
   say("ทำ"+name+"สำเร็จ เก็บใส่กระเป๋าแล้ว"+(fee?" จ่ายค่าตี "+fee+" เหรียญ เหลือ "+coins+" เหรียญ":""));
 }
 // ค่าตีอาวุธและเกราะที่ร้านตีเหล็ก
-const FEE={"ไม้เท้าไผ่":5,"หอกหิน":10,"ดาบแร่เหล็ก":30,"เกราะเกล็ดงู":15,"เกราะหนังเสือ":25,"เครื่องรางโบราณ":40};
+const FEE={"ไม้เท้าไผ่":5,"หอกหิน":10,"ดาบแร่เหล็ก":30,"เกราะเกล็ดงู":15,"เกราะหนังเสือ":25,"เครื่องรางโบราณ":40,"กระบองไม้":5,"โล่ไม้":8,"มีด":8,"ขวาน":12};
 const recipeText=name=>{
   const need=Object.entries(RECIPES[name]),fee=FEE[name]||0;
   return name+" ใช้"+need.map(([c,n])=>c+" "+n).join(" ")+(fee?" ค่าตี "+fee+" เหรียญ":"")+(need.every(([c,n])=>have(c)>=n)&&coins>=fee?" (ทำได้)":" (ยังขาด)");
@@ -200,10 +200,11 @@ function renderCraft(){
 }
 function use(x){
   const atGran=here==="creek";
-  if(x==="กระบอกน้ำ"){if(!bottle)return say("กระบอกน้ำว่าง ไปเติมน้ำที่แหล่งน้ำ แล้วกดเติมที่แท็บกระทำ");bottle--;adj({water:50});noise(1800,.6,.2);save();return say("คุณดื่มน้ำจากกระบอก เหลือน้ำอีก "+bottle+" อึก")}
+  if(x==="กระบอกน้ำ"){if(bottle<=0){bottle=0;return say("น้ำในกระบอกหมดแล้ว ดื่มไม่ได้ ไปตักน้ำที่ลำธาร ทะเล หรือสะพานไม้ แล้วกดเติมน้ำใส่กระบอกที่แท็บกระทำ")}bottle--;adj({water:SIPW});noise(1800,.6,.2);save();return say(bottle>0?"คุณดื่มน้ำจากกระบอก 1 อึก เหลือน้ำอีก "+bottle+" อึก":"คุณดื่มอึกสุดท้าย น้ำในกระบอกหมดแล้ว")}
   if(x==="น้ำ"){take(x);adj({water:20});noise(1800,.6,.2);save();return say("คุณดื่มน้ำที่ตักมา ชื่นใจขึ้น")}
+  if(["ใบไม้","กิ่งไม้","ท่อนไม้"].includes(x))return say("คุณมี"+x+" "+loot[x]+" ขายไม่ได้ เอาไปคราฟต์ได้ ท่อนไม้ทำกระบองไม้ โล่ไม้ มีด ขวานที่ร้านตีเหล็ก ใบไม้กับกิ่งไม้ทำของตกแต่งที่ห้องนั่งเล่น");
   if(TOOLS.includes(x))return say(TOOLTIP[x]);
-  if(WEAPONS[x]){weapon=x;save();return say("คุณถือ"+x+" พลังโจมตีเพิ่ม "+WEAPONS[x])}
+  if(WEAPONS[x]){weapon=x;save();return say("คุณถือ"+x+" พลังโจมตีเพิ่ม "+WEAPONS[x]+(x==="มีด"?" ใช้สกิลแทงเร็วได้ตอนต่อสู้ และใช้หักกิ่งไม้ได้เร็วขึ้น":""))}
   if(ARMORS[x]){armor=x;save();return say("คุณสวม"+x+" ลดความเสียหายลง "+ARMORS[x])}
   if(x==="สร้อยแก้วทะเล"){if(!atGran)return say("เอาไปให้คุณยายที่ลำธาร");take(x);buff+=6;save();return say("คุณยายสวมสร้อยแล้วยิ้มแก้มปริ ให้พรให้มือเบา กิจกรรมเก็บของ "+buff+" ครั้งต่อไป กดครั้งเดียวได้เลย")}
   if(FOOD.includes(x)){
@@ -234,7 +235,7 @@ const bagText=()=>{
   if(extra.length)t+=" และจากกิจกรรม "+extra.join(", ");
   return t;
 };
-const HELP="กดปุ่มไป เพื่อเดินทาง กดสำรวจเพื่อหาของ ทำกิจกรรมได้ที่แท็บกระทำ ทำอาหารที่ห้องครัว ทำของตกแต่งที่ห้องนั่งเล่น ทำปุ๋ยหมักที่แปลงผักหน้าบ้าน ใช้ของได้ที่แท็บกระเป๋า คุยกับชาวบ้านเพื่อหาแผนที่เข้าวิหารบนยอดเขา เดินทางไปเมืองเพื่อซื้อขายของ ที่บ้านมีห้องต่าง ๆ ให้ใช้ชีวิต การเดินใช้เวลาตามระยะทาง ปรับความเร็วได้ที่ตัวเลือก ทางไปเมืองมีพ่อค้าเร่ ตกปลาจากสะพาน และโจรกระจอก ลานเมืองมีงานรับจ้าง ห้องทำงานมีงานประจำ งานสั่งทำ และสมุดภารกิจ หนึ่งวันในเกมยาว 24 นาที กลางวัน 12 นาที กลางคืน 12 นาที กดปุ่มนาฬิกาเพื่อฟังวันและเวลา ซื้อฝักบัวรดน้ำ จอบ คันเบ็ด กระบอกน้ำ พลั่ว และเคียวได้ที่ร้าน เก็บหญ้า น้ำ ดิน กรวด ได้ที่แท็บกระทำ ปลูกผักต้องพรวนดิน ซื้อเมล็ดจากตลาด รดน้ำ และใส่ปุ๋ย ตีอาวุธและเกราะที่ร้านตีเหล็กโดยเสียค่าตี แล้วกดใช้ที่แท็บกระเป๋าเพื่อสวมใส่ เก็บให้ครบและช่วยคุณยายที่ลำธาร แล้วกลับบ้าน ดูสถานะได้ที่แท็บสถานะ สถานะลดลงตามเวลาในเกมเหมือนชีวิตจริง ต้องกินอาหารที่ทำเอง ตักน้ำมาดื่มจากแท็บกระเป๋า และนอนพัก ถ้าอาหาร น้ำ พลัง เลือด สูงสุดหรือต่ำสุดจนถึงขีดจำกัด จะตายและต้องเริ่มชีวิตใหม่";
+const HELP="ตอนต่อสู้มีปุ่มสกิลใต้ปุ่มโจมตี สัตว์และโจรมีท่าพิเศษของมันเอง ที่ป่าไผ่ ทุ่งหญ้า ยอดเขา ทางลูกรัง และหน้าบ้านมีต้นไม้ กดมองหาต้นไม้ แล้วเดินไปหา ตัดด้วยขวานได้ท่อนไม้ กิ่งไม้ ใบไม้ ซึ่งขายไม่ได้แต่เอาไปคราฟต์ได้ ซื้อหรือตีขวานและมีดได้ที่ร้านตีเหล็ก กดปุ่มไป เพื่อเดินทาง กดสำรวจเพื่อหาของ ทำกิจกรรมได้ที่แท็บกระทำ ทำอาหารที่ห้องครัว ทำของตกแต่งที่ห้องนั่งเล่น ทำปุ๋ยหมักที่แปลงผักหน้าบ้าน ใช้ของได้ที่แท็บกระเป๋า คุยกับชาวบ้านเพื่อหาแผนที่เข้าวิหารบนยอดเขา เดินทางไปเมืองเพื่อซื้อขายของ ที่บ้านมีห้องต่าง ๆ ให้ใช้ชีวิต การเดินใช้เวลาตามระยะทาง ปรับความเร็วได้ที่ตัวเลือก ทางไปเมืองมีพ่อค้าเร่ ตกปลาจากสะพาน และโจรกระจอก ลานเมืองมีงานรับจ้าง ห้องทำงานมีงานประจำ งานสั่งทำ และสมุดภารกิจ หนึ่งวันในเกมยาว 24 นาที กลางวัน 12 นาที กลางคืน 12 นาที กดปุ่มนาฬิกาเพื่อฟังวันและเวลา ซื้อฝักบัวรดน้ำ จอบ คันเบ็ด กระบอกน้ำ พลั่ว และเคียวได้ที่ร้าน เก็บหญ้า น้ำ ดิน กรวด ได้ที่แท็บกระทำ ปลูกผักต้องพรวนดิน ซื้อเมล็ดจากตลาด รดน้ำ และใส่ปุ๋ย ตีอาวุธและเกราะที่ร้านตีเหล็กโดยเสียค่าตี แล้วกดใช้ที่แท็บกระเป๋าเพื่อสวมใส่ เก็บให้ครบและช่วยคุณยายที่ลำธาร แล้วกลับบ้าน ดูสถานะได้ที่แท็บสถานะ สถานะลดลงตามเวลาในเกมเหมือนชีวิตจริง ต้องกินอาหารที่ทำเอง ตักน้ำมาดื่มจากแท็บกระเป๋า และนอนพัก ถ้าอาหาร น้ำ พลัง เลือด สูงสุดหรือต่ำสุดจนถึงขีดจำกัด จะตายและต้องเริ่มชีวิตใหม่";
 let bagCat=null,shopMode=null;
 const CATS=["อุปกรณ์","ของที่ระลึก","ของสำคัญ","วัตถุดิบ","อาหารและยา","อาวุธและเกราะ","ของตกแต่ง"];
 const catOf=n=>TOOLS.includes(n)?"อุปกรณ์":n==="มงกุฎโบราณ"?"ของสำคัญ":GEAR.includes(n)?"อาวุธและเกราะ":DECOR.includes(n)?"ของตกแต่ง":(FOODS.includes(n)||n==="ยาชูกำลัง")?"อาหารและยา":"วัตถุดิบ";
@@ -325,7 +326,7 @@ $("again").onclick=()=>{stopAll();say(last);later(()=>sound(here),readTime(last)
 $("bag").onclick=()=>{stopAll();say(bagText())};
 $("reset").onclick=()=>{
   if(!resetAsked){resetAsked=true;return say("ถ้าจะลบของทั้งหมดแล้วเริ่มใหม่ ให้กดปุ่มเริ่มใหม่อีกครั้ง")}
-  here="home";bottle=0;gmin=480;pend={};st=newStats();bag=[];quest=0;loot={};buff=0;deco={};hp=MAXHP;plots=[{g:-1,t:false,w:false,f:false}];dirt=0;tired=0;visitor=null;orders=[];weapon="";armor="";flags={map:0,lamp:0,crown:0};npcq={};coins=20;fillOrders();show(0);$("t0").focus();arrive("เริ่มการผจญภัยใหม่แล้ว ");
+  here="home";bottle=0;gmin=480;pend={};st=newStats();bag=[];quest=0;loot={};buff=0;deco={};hp=MAXHP;plots=[{g:-1,t:false,w:false,f:false}];dirt=0;tired=0;visitor=null;orders=[];weapon="";armor="";flags={map:0,lamp:0,crown:0};npcq={};cut={};tPlace="";gpPlace="";coins=20;fillOrders();show(0);$("t0").focus();arrive("เริ่มการผจญภัยใหม่แล้ว ");
 };
 if(window.speechSynthesis)speechSynthesis.getVoices();
 
@@ -350,28 +351,81 @@ function renderX(){
     a=fight?"โจมตี":here==="road3"?"ท้าสู้โจรกระจอก":hunting()?"ล่าสัตว์":"ท้าสู้สัตว์";b=fight?"ป้องกัน":"";
     c=here==="cave"?"ฟังเสียงหาสมบัติ":here==="hill"?"ตะโกนฟังเสียงก้อง":"";
   }
-  set("x1",a);set("x2",b);set("x3",c);
+  set("x1",a);set("x2",b);set("x3",c);renderSkills();
 }
-function foeHit(guard){
-  if(Math.random()>.6)return 0;
-  const [lo,hi]=fight.a;let d=lo+Math.random()*(hi-lo+1)|0;
-  d-=ARMORS[armor]||0;if(guard)d>>=1;d=Math.max(guard?0:1,d)*6;hp-=d;return d;
-}
-function turn(guard){
-  stopAll();adj({energy:-3});let t="";
-  if(guard){fight.boost=true;tone(300,.2,0,.3);t="คุณตั้งการ์ดรับไว้ ครั้งหน้าจะโจมตีแรงสองเท่า "}
-  else{
-    const d=((1+Math.random()*3|0)+(WEAPONS[weapon]||0))*(fight.boost?2:1);fight.boost=false;fight.hp-=d;tone(160,.15,0,.4,70);
-    if(fight.hp<=0){
-      const x=fight.drop,nm=fight.name,boss=fight.boss;dirt+=2;loot[x]=(loot[x]||0)+1;if(boss){flags.crown=1;dfloor=0}fight=null;[523,659,784].forEach((f,i)=>tone(f,.3,i*.15));
-      save();renderX();say("คุณชนะ "+nm+"ยอมแพ้ ได้"+x+(boss?" วิหารสั่นสะเทือนแล้วสงบลง คุณทำภารกิจใหญ่สำเร็จ ยินดีด้วย":""));return $("x1").focus();
-    }
-    t="โจมตีโดน "+d+" แต้ม สัตว์เหลือพลัง "+fight.hp+" ";
+const ESK={
+"ลิงจอมซน":[["rush","กระโดดตะกุย"]],"งูเขียว":[["poison","กัดพิษ"]],"แพะหัวดื้อ":[["heavy","พุ่งชน"]],"ห่านขี้โมโห":[["rush","จิกรัว"]],
+"หมูป่า":[["heavy","พุ่งงาแทง"]],"ไก่ป่า":[["rush","จิกเร็ว"]],"เสือภูเขา":[["heavy","ตะปบ"]],
+"โจรกระจอก":[["steal","ล้วงกระเป๋า"]],"โจรหนวดเฟิ้ม":[["heavy","ฟันดาบ"],["steal","ล้วงกระเป๋า"]],
+"ค้างคาวยักษ์":[["poison","กัดดูดเลือด"]],"หุ่นหินน้อย":[["heavy","ทุบหนัก"]],"ยักษ์หินเฝ้าวิหาร":[["heavy","กระทืบพื้น"],["heal","สมานรอยร้าว"]]};
+const skillHint=n=>ESK[n]?" ท่าพิเศษของมันคือ "+ESK[n].map(x=>x[1]).join(" และ "):"";
+function foeHit(guard,dodge){
+  const f=fight,[lo,hi]=f.a;let t="";
+  if(f.psn>0){f.psn--;hp-=5;t+="พิษกำเริบ คุณเสียพลัง 5 เหลือ "+hp+" "}
+  if(hp<=0)return t;
+  const roll=()=>lo+Math.random()*(hi-lo+1)-(ARMORS[armor]||0);
+  const hit=(m=1)=>{let d=Math.floor(roll());if(guard)d>>=1;d=Math.max(guard?0:1,d);d=Math.round(d*6*m);hp-=d;return d};
+  const sk=ESK[f.name];let pick=sk&&Math.random()<.35?sk[Math.random()*sk.length|0]:null;
+  if(pick&&pick[0]==="heal"&&(f.heals||0)>=2)pick=null;
+  if(dodge)return t+f.name+(pick?"ใช้"+pick[1]:"โจมตีมา")+" แต่คุณหลบพ้นได้ทัน";
+  if(!pick){
+    if(Math.random()>.6)return t+"มันพลาด คุณไม่เจ็บเลย";
+    const d=hit();return t+(d?"มันสวนกลับ คุณเสียพลัง "+d+" เหลือ "+hp:"คุณรับไว้ได้ ไม่เจ็บเลย");
   }
-  const dm=foeHit(guard);
-  t+=dm?"มันสวนกลับ คุณเสียพลัง "+dm+" เหลือ "+hp:"มันพลาดหรือคุณรับไว้ได้ ไม่เจ็บเลย";
+  const [k,label]=pick;tone(220,.2,0,.4,100);
+  if(k==="heavy"){const d=hit(1.8);return t+f.name+"ใช้"+label+" แรงมาก"+(d?" คุณเสียพลัง "+d+" เหลือ "+hp:" แต่คุณรับไว้ได้")}
+  if(k==="rush"){const d1=hit(.7),d2=hit(.7);return t+f.name+"ใช้"+label+" โจมตีสองครั้งติด"+(d1+d2?" คุณเสียพลัง "+(d1+d2)+" เหลือ "+hp:" แต่คุณรับไว้ได้")}
+  if(k==="poison"){const d=hit(.8);if(!guard||d>0)f.psn=3;return t+f.name+"ใช้"+label+" คุณติดพิษ จะเสียพลังทุกรอบอีก 3 รอบ"+(d?" และเสียพลัง "+d+" เหลือ "+hp:"")}
+  if(k==="steal"){
+    const n=Math.min(coins,3+Math.random()*6|0);coins-=n;f.stolen=(f.stolen||0)+n;const d=hit(.5);
+    return t+f.name+"ใช้"+label+(n?" ขโมยเหรียญไป "+n+" เหรียญ ชนะมันแล้วจะได้คืน":" แต่ไม่มีเหรียญให้ขโมย")+(d?" และคุณเสียพลัง "+d+" เหลือ "+hp:"")}
+  if(k==="heal"){f.heals=(f.heals||0)+1;f.hp+=6;return t+f.name+"ใช้"+label+" ฟื้นพลังกลับมา 6 เหลือ "+f.hp}
+  return t;
+}
+const SKCOST={atk:0,guard:0,heavy:8,dodge:4,rally:10,quick:4};
+function turn(act){
+  if(act===false)act="atk";if(act===true)act="guard";
+  stopAll();
+  if(act==="quick"&&weapon!=="มีด")return say("ต้องถือมีดก่อนถึงจะแทงเร็วได้ ไปที่แท็บกระเป๋าแล้วกดใช้มีด");
+  const cost=SKCOST[act]||0,en=st.energy+(pend.energy||0);
+  if(en<cost)return say("พลังไม่พอใช้ท่านี้ ต้องมีพลัง "+cost+" คุณมี "+Math.max(0,Math.floor(en))+" ลองโจมตีธรรมดาหรือป้องกัน");
+  adj({energy:-3-cost});let t="";
+  const guard=act==="guard",dodge=act==="dodge";
+  const base=()=>(1+Math.random()*3|0)+(WEAPONS[weapon]||0);
+  let d=0;
+  if(guard){fight.boost=true;tone(300,.2,0,.3);t="คุณตั้งการ์ดรับไว้ ครั้งหน้าจะโจมตีแรงสองเท่า "}
+  else if(dodge){tone(500,.15,0,.3,800);t="คุณก้าวหลบเตรียมตัว "}
+  else if(act==="rally"){hp=Math.min(MAXHP,hp+20);[392,523].forEach((f,i)=>tone(f,.25,i*.12,.3));t="คุณสูดลมหายใจลึก ฮึดสู้ ฟื้นพลังเลือด 20 เหลือ "+hp+" "}
+  else{
+    const m=fight.boost?2:1;fight.boost=false;
+    if(act==="heavy"){
+      if(Math.random()<.3){t="ฟันหนักแต่พลาดเป้า "}
+      else{d=Math.round(base()*2.5*m);t="ฟันหนักโดนเต็ม ๆ "+d+" แต้ม "}
+    }else if(act==="quick"){
+      const a1=Math.round(base()*.8*m),a2=Math.round(base()*.8*m);d=a1+a2;t="แทงเร็วสองที รวม "+d+" แต้ม "
+    }else{d=base()*m;t="โจมตีโดน "+d+" แต้ม "}
+    if(d>0){fight.hp-=d;tone(160,.15,0,.4,70)}
+    if(fight.hp<=0){
+      const x=fight.drop,nm=fight.name,boss=fight.boss,back=fight.stolen||0;
+      dirt+=2;loot[x]=(loot[x]||0)+1;coins+=back;if(boss){flags.crown=1;dfloor=0}fight=null;[523,659,784].forEach((f,i)=>tone(f,.3,i*.15));
+      save();renderX();say("คุณชนะ "+nm+"ยอมแพ้ ได้"+x+(back?" และได้เหรียญที่ถูกขโมยคืน "+back+" เหรียญ":"")+(boss?" วิหารสั่นสะเทือนแล้วสงบลง คุณทำภารกิจใหญ่สำเร็จ ยินดีด้วย":""));return $("x1").focus();
+    }
+    if(d>0)t+="ศัตรูเหลือพลัง "+fight.hp+" ";
+  }
+  t+=foeHit(guard,dodge);
   if(hp<=0)return die("บาดเจ็บสาหัสจากการต่อสู้");
   save();renderX();say(t);
+}
+function renderSkills(){
+  const box=$("skills"),ak=box.contains(document.activeElement)?document.activeElement.key:undefined,L=[];
+  if(fight){
+    L.push(["ฟันหนัก ใช้พลัง 8 แรงกว่าแต่อาจพลาด","heavy"]);
+    if(weapon==="มีด")L.push(["แทงเร็วด้วยมีด ใช้พลัง 4 แทงสองที","quick"]);
+    L.push(["หลบหลีก ใช้พลัง 4 หลบการโจมตีรอบนี้","dodge"],["ฮึดสู้ ใช้พลัง 10 ฟื้นเลือด 20","rally"]);
+  }
+  const btns=L.map(([t,k])=>mkBtn(t,()=>turn(k),k));
+  box.hidden=!btns.length;box.replaceChildren(...btns);
+  if(ak!==undefined&&btns.length)focusKey(btns,ak);
 }
 $("x1").onclick=()=>{
   stopAll();
@@ -386,7 +440,7 @@ $("x1").onclick=()=>{
   else if(fight)return turn(false);
   else{
     const l=FOES[here],[name,h,drop,at]=l[Math.random()*l.length|0];fight={name,hp:h,drop,a:at};
-    say((hunting()?"คุณแกะรอยจนเจอ":"มี")+name+(hunting()?"":"มาขวางทาง")+" พลังของมัน "+h+" พลังของคุณ "+hp+" เลือกโจมตีหรือป้องกัน ถ้าไม่ไหวเดินหนีได้");
+    say((hunting()?"คุณแกะรอยจนเจอ":"มี")+name+(hunting()?"":"มาขวางทาง")+" พลังของมัน "+h+" พลังของคุณ "+hp+skillHint(name)+" เลือกโจมตี ป้องกัน หรือใช้สกิล ถ้าไม่ไหวเดินหนีได้");
   }
   save();renderX();
 };
@@ -433,8 +487,8 @@ $("talk").onclick=()=>{
 const DFOES=[["ค้างคาวยักษ์",16,"ผลึกเรืองแสง",[2,4]],["หุ่นหินน้อย",20,"เหรียญโบราณ",[3,4]]];
 function dungeonStep(){
   stopAll();dfloor++;
-  if(dfloor>=3){fight={name:"ยักษ์หินเฝ้าวิหาร",hp:40,drop:"มงกุฎโบราณ",a:[3,6],boss:true};renderX();return say("ห้องสุดท้าย ยักษ์หินลุกขึ้นมาขวางทาง พลังของมัน 40 พลังของคุณ "+hp+" เลือกโจมตีหรือป้องกัน ถ้าไม่ไหวเดินถอยกลับได้")}
-  if(Math.random()<.55){const [name,h,drop,at]=DFOES[Math.random()*2|0];fight={name,hp:h,drop,a:at};renderX();return say("ชั้น "+dfloor+" มี"+name+"ขวางทาง พลังของมัน "+h+" พลังของคุณ "+hp)}
+  if(dfloor>=3){fight={name:"ยักษ์หินเฝ้าวิหาร",hp:40,drop:"มงกุฎโบราณ",a:[3,6],boss:true};renderX();return say("ห้องสุดท้าย ยักษ์หินลุกขึ้นมาขวางทาง พลังของมัน 40 พลังของคุณ "+hp+skillHint("ยักษ์หินเฝ้าวิหาร")+" เลือกโจมตี ป้องกัน หรือใช้สกิล ถ้าไม่ไหวเดินถอยกลับได้")}
+  if(Math.random()<.55){const [name,h,drop,at]=DFOES[Math.random()*2|0];fight={name,hp:h,drop,a:at};renderX();return say("ชั้น "+dfloor+" มี"+name+"ขวางทาง พลังของมัน "+h+" พลังของคุณ "+hp+skillHint(name))}
   const x=gain(["ผลึกเรืองแสง","เหรียญโบราณ"]);renderX();say("ชั้น "+dfloor+" คุณคลำเจอหีบเก่า ได้"+x+" เดินลึกต่อได้");
 }
 
@@ -674,31 +728,94 @@ $("speed").onclick=()=>{
 };
 
 /* ---------- อุปกรณ์ และของจากพื้น ---------- */
-var bottle=0;
+var bottle=0;const SIPS=10,SIPW=10;
 const HANG=["โมบายหอย","โคมผลึก","กระดิ่งลม","ตุ๊กตาหญ้า","กระถางดิน","โหลกรวด"];
-const TOOLTIP={"ฝักบัวรดน้ำ":"ฝักบัวรดน้ำแปลงผักเสร็จในครั้งเดียว ใช้ที่แปลงผักหน้าบ้าน","จอบ":"จอบช่วยพรวนดินเสร็จในครั้งเดียว ใช้ที่แปลงผักหน้าบ้าน","คันเบ็ด":"มีคันเบ็ดแล้ว ปลาติดเร็วขึ้น และได้ปลาครั้งละ 2","กระบอกน้ำ":"","พลั่ว":"มีพลั่ว ขุดดินและเก็บกรวดได้โดยไม่เสียพลัง","เคียว":"มีเคียว เกี่ยวหญ้าได้โดยไม่เสียพลัง"};
+const TOOLTIP={"ขวาน":"มีขวาน ตัดต้นไม้ได้ที่ป่าไผ่ ทุ่งหญ้า ยอดเขา ทางลูกรัง และหน้าบ้าน ใช้ที่ปุ่มตัดต้นไม้เมื่อเดินไปถึงต้นไม้แล้ว","ฝักบัวรดน้ำ":"ฝักบัวรดน้ำแปลงผักเสร็จในครั้งเดียว ใช้ที่แปลงผักหน้าบ้าน","จอบ":"จอบช่วยพรวนดินเสร็จในครั้งเดียว ใช้ที่แปลงผักหน้าบ้าน","คันเบ็ด":"มีคันเบ็ดแล้ว ปลาติดเร็วขึ้น และได้ปลาครั้งละ 2","กระบอกน้ำ":"","พลั่ว":"มีพลั่ว ขุดดินและเก็บกรวดได้โดยไม่เสียพลัง","เคียว":"มีเคียว เกี่ยวหญ้าได้โดยไม่เสียพลัง"};
 const TOOLS=Object.keys(TOOLTIP);
-Object.assign(PRICE,{"ฝักบัวรดน้ำ":6,"จอบ":6,"คันเบ็ด":8,"กระบอกน้ำ":4,"พลั่ว":6,"เคียว":5,"หญ้า":1,"น้ำ":1,"ดิน":1,"กรวด":1,"ตุ๊กตาหญ้า":8,"กระถางดิน":10,"โหลกรวด":8});
-["market","shop","road1"].forEach(k=>{SHOPS[k].sells.push(...TOOLS);SHOPS[k].buys.push("หญ้า","น้ำ","ดิน","กรวด","ตุ๊กตาหญ้า","กระถางดิน","โหลกรวด")});
+Object.assign(PRICE,{"ฝักบัวรดน้ำ":6,"จอบ":6,"คันเบ็ด":8,"กระบอกน้ำ":4,"ขวาน":14,"มีด":12,"กระบองไม้":14,"โล่ไม้":18,"พวงใบไม้":9,"ตุ๊กตาไม้":12,"พลั่ว":6,"เคียว":5,"ตุ๊กตาหญ้า":8,"กระถางดิน":10,"โหลกรวด":8});
+["market","shop","road1"].forEach(k=>{if(k!=="road1")SHOPS[k].sells.push(...TOOLS);SHOPS[k].buys.push("ตุ๊กตาหญ้า","กระถางดิน","โหลกรวด")});
 const biteWait=()=>loot["คันเบ็ด"]?2000+Math.random()*2000:5000+Math.random()*4000;
 function fishCatch(list){const a=gain(list);return loot["คันเบ็ด"]?a+" และ"+gain(list):a}
 // [ชื่อปุ่ม, อุปกรณ์ที่ได้ 2 เท่า, สถานที่, เสียง]
 const GROUND={
   "หญ้า":["เก็บหญ้า","เคียว",["home","field","forest","hill","road1"],()=>noise(5000,.3,.2)],
-  "น้ำ":["ตักน้ำ","",["home","kitchen","bath","creek","road2","town"],()=>noise(1800,.6,.2)],
+  "น้ำ":["ตักน้ำ","กระบอกน้ำ",["creek","sea","road2"],()=>noise(1800,.6,.2)],
   "ดิน":["ขุดดิน","พลั่ว",["home","forest","field","road1","cave"],()=>tone(180,.15,0,.3,90)],
   "กรวด":["เก็บกรวด","พลั่ว",["creek","hill","sea","road1","road2","road3","cave"],()=>noise(2500,.3,.3)]
 };
+var gp={},gpPlace="";
+const rnd=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
 function renderGround(fk){
-  const btns=Object.entries(GROUND).filter(([,v])=>v[2].includes(here)).map(([x,[label,tool,,play]])=>mkBtn(label,()=>{
-    loot[x]=(loot[x]||0)+1;if(!loot[tool])adj({energy:-1});play();save();
+  if(gpPlace!==here){gp={};gpPlace=here}
+  if(tPlace!==here){tPlace=here;tTarget=null;atTree=false}
+  const btns=Object.entries(GROUND).filter(([,v])=>v[4]?atTree:v[2].includes(here)).map(([x,[label,tool,,play]])=>mkBtn(label,()=>{
+    const has=!!(tool&&loot[tool]);
+    if(!gp[x])gp[x]={left:has?rnd(1,3):rnd(7,10)};
+    const g=gp[x];g.left--;play();
+    if(g.left>0){return say((has?"ใช้"+tool:"ใช้มือเปล่า")+" "+label+" กดอีก "+g.left+" ครั้ง")}
+    delete gp[x];
+    loot[x]=(loot[x]||0)+1;if(!has)adj({energy:-1});save();
     say("ได้"+x+" 1 ตอนนี้มี"+x+" "+loot[x]);renderGround(x);
   },x));
   if(GROUND["น้ำ"][2].includes(here))btns.push(mkBtn("เติมน้ำใส่กระบอก",()=>{
     if(!loot["กระบอกน้ำ"])return say("ยังไม่มีกระบอกน้ำ ซื้อได้ที่ร้านค้า");
-    bottle=3*loot["กระบอกน้ำ"];GROUND["น้ำ"][3]();save();say("เติมน้ำเต็มกระบอกแล้ว ดื่มได้ "+bottle+" อึก กดใช้กระบอกน้ำที่แท็บกระเป๋า");
+    bottle=SIPS*loot["กระบอกน้ำ"];GROUND["น้ำ"][3]();save();say("เติมน้ำเต็มกระบอกแล้ว ดื่มได้ "+bottle+" อึก กดใช้กระบอกน้ำที่แท็บกระเป๋า");
   },"fill"));
-  $("ground").hidden=!btns.length;$("ground").replaceChildren(...btns);focusKey(btns,fk);
+  $("ground").hidden=!btns.length;$("ground").replaceChildren(...btns);focusKey(btns,fk);renderTrees();
+}
+
+/* ---------- ต้นไม้ ตัดไม้ มีด ---------- */
+var cut={},tTarget=null,atTree=false,tPlace="";
+const TREEN={home:2,forest:6,field:2,hill:2,road1:3,creek:2};
+Object.assign(WEAPONS,{"มีด":1});GEAR.push("มีด");
+GROUND["ใบไม้"]=["เก็บใบไม้","เคียว",[],()=>noise(4500,.3,.2),true];
+GROUND["กิ่งไม้"]=["หักกิ่งไม้","มีด",[],()=>tone(260,.1,0,.3,140),true];
+SHOPS.smith.sells.push("ขวาน","มีด");SHOPS.smith.buys.push("กระบองไม้","โล่ไม้","มีด");
+SHOPS.market.sells.push("มีด");
+Object.assign(WEAPONS,{"กระบองไม้":2});Object.assign(ARMORS,{"โล่ไม้":1});GEAR.push("กระบองไม้","โล่ไม้");
+DECOR.push("พวงใบไม้","ตุ๊กตาไม้");HANG.push("พวงใบไม้","ตุ๊กตาไม้");SHOPS.shop.buys.push("พวงใบไม้","ตุ๊กตาไม้");
+const sideName=v=>v<0?"ด้านซ้าย":v>0?"ด้านขวา":"ข้างหน้า";
+const treesLeft=()=>Math.max(0,(TREEN[here]||0)-(cut[here]||0));
+function regrow(){for(const k in cut){if(cut[k]>0&&Math.random()<.15)cut[k]--;if(cut[k]<=0)delete cut[k]}}
+function treeLook(){
+  const n=treesLeft();
+  if(!n)return say("ที่นี่ไม่มีต้นไม้เหลือให้ตัดแล้ว รอสักพักต้นใหม่จะค่อย ๆ โตขึ้น");
+  tTarget={side:[-1,0,1][Math.random()*3|0],dist:4+Math.random()*5|0};
+  say("ที่นี่มีต้นไม้ "+n+" ต้น ต้นที่ใกล้ที่สุดอยู่"+sideName(tTarget.side)+" ห่างไปประมาณ "+tTarget.dist+" ก้าว กดเดินไปหาต้นไม้ได้เลย");
+  later(()=>ping(660,tTarget.side*.8),1200);renderGround();
+}
+function treeWalk(){
+  const t=tTarget;if(!t)return;
+  const n=Math.min(2,t.dist);t.dist-=n;[0,.25].slice(0,n).forEach(a=>tone(110,.08,a,.3,70));
+  if(t.dist>0){say("เดินต่อไปอีก ต้นไม้อยู่"+sideName(t.side)+" เหลืออีก "+t.dist+" ก้าว");later(()=>ping(660,t.side*.8*Math.min(1,t.dist/4)),900);renderTrees();return}
+  tTarget=null;atTree=true;
+  say("ถึงต้นไม้แล้ว เปลือกไม้หยาบใต้ฝ่ามือ ใบไม้ไหวอยู่เหนือหัว เก็บใบไม้หรือหักกิ่งไม้ได้เลย"+(loot["ขวาน"]?" หรือตัดต้นไม้เอาท่อนไม้":" ถ้าอยากได้ท่อนไม้ต้องมีขวาน ซื้อได้ที่ร้านตีเหล็กหรือตลาดในเมือง"));
+  renderGround();
+}
+function treeChop(){
+  if(!loot["ขวาน"])return say("ต้องมีขวานถึงจะตัดต้นไม้ได้ ซื้อขวานได้ที่ร้านตีเหล็กหรือตลาดในเมือง");
+  if(weak())return say(weak());
+  if(!gp.tree)gp.tree={left:3+Math.random()*3|0};
+  const g=gp.tree;g.left--;adj({energy:-2});tone(150,.12,0,.4,70);noise(900,.15,.3);
+  if(g.left>0){save();return say("ฟันขวานลงไป ฉึก เหลืออีก "+g.left+" ครั้งต้นไม้จะล้ม")}
+  delete gp.tree;
+  const r=(a,b)=>a+Math.floor(Math.random()*(b-a+1)),lg=r(2,3),br=r(1,3),lf=r(2,4);
+  loot["ท่อนไม้"]=(loot["ท่อนไม้"]||0)+lg;loot["กิ่งไม้"]=(loot["กิ่งไม้"]||0)+br;loot["ใบไม้"]=(loot["ใบไม้"]||0)+lf;
+  cut[here]=(cut[here]||0)+1;atTree=false;tTarget=null;dirt++;save();
+  [0,.15,.3].forEach(a=>tone(90-a*100,.3,a,.4,40));noise(700,.8,.35);
+  say("ครืน ต้นไม้ล้มลงแล้ว คุณได้ท่อนไม้ "+lg+" กิ่งไม้ "+br+" ใบไม้ "+lf+" เก็บใส่กระเป๋าแล้ว ที่นี่เหลือต้นไม้อีก "+treesLeft()+" ต้น");
+  renderGround();
+}
+function renderTrees(){
+  const box=$("trees"),ak=box.contains(document.activeElement)?document.activeElement.key:undefined,L=[];
+  if(TREEN[here]){
+    if(atTree){L.push(["ตัดต้นไม้"+(loot["ขวาน"]?"":" ต้องมีขวาน"),treeChop,"chop"],["เดินออกจากต้นไม้",()=>{atTree=false;tTarget=null;say("คุณเดินกลับออกมา");renderGround()},"leave"])}
+    else if(tTarget){L.push(["เดินไปหาต้นไม้ เหลือ "+tTarget.dist+" ก้าว",treeWalk,"walk"],["ฟังทิศทางต้นไม้อีกครั้ง",()=>{say("ต้นไม้อยู่"+sideName(tTarget.side)+" เหลืออีก "+tTarget.dist+" ก้าว");later(()=>ping(660,tTarget.side*.8),1000)},"again"])}
+    else L.push(["มองหาต้นไม้",treeLook,"look"]);
+  }
+  const btns=L.map(([t,f,k])=>mkBtn(t,f,k));
+  box.hidden=!btns.length;box.replaceChildren(...btns);
+  if(ak!==undefined&&btns.length)focusKey(btns,ak);
 }
 
 /* ---------- เวลา วันที่ กลางวันกลางคืน (1 วินาทีจริง = 1 นาทีในเกม) ---------- */
