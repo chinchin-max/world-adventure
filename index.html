@@ -13,7 +13,7 @@
 <body>
 <h1>เดินเล่นผจญภัย</h1>
 <button id="clock" hidden></button>
-<p id="msg">ออกเดินทางจากบ้าน ไปฟังเสียงตามที่ต่าง ๆ หาของที่ระลึกให้ครบ 6 ชิ้น และช่วยคุณยายริมลำธาร ในเกมมีเวลาเดินเอง สถานะทุกตัวเริ่มที่ 0 เปอร์เซ็นต์ เปลี่ยนทีละ 10 ถ้าตัวไหนถึง 100 จะตาย ต้องกินข้าว ดื่มน้ำ และนอนพัก ถ้าอยากให้เวลาหยุดเลือกได้ที่แท็บตัวเลือก ถ้าตายจะฟื้นที่ห้องนอนและของไม่หาย เลือกวิธีฟังด้านล่าง</p>
+<p id="msg">ออกเดินทางจากบ้าน ไปฟังเสียงตามที่ต่าง ๆ หาของที่ระลึกให้ครบ 6 ชิ้น และช่วยคุณยายริมลำธาร ในเกมมีเวลาเดินเอง สถานะทุกตัวเริ่มที่ 0 เปอร์เซ็นต์ ขึ้นลงทีละ 1 ถ้าตัวไหนถึง 100 จะตาย ต้องกินข้าว ดื่มน้ำ และนอนพัก ถ้าอยากให้เวลาหยุดเลือกได้ที่แท็บตัวเลือก ถ้าตายจะฟื้นที่ห้องนอนและของไม่หาย เลือกวิธีฟังด้านล่าง</p>
 <div id="live" aria-live="polite" style="position:absolute;left:-9999px"></div>
 <div id="alert" role="alert" style="position:absolute;left:-9999px"></div>
 <button class="go" id="tts">เริ่ม ให้เกมพูดเอง</button>
@@ -47,12 +47,15 @@
 <button class="go" id="right">ดังข้างขวา</button>
 </div>
 <div id="skills" hidden></div>
+<div id="menus" hidden></div>
+<div id="gather" hidden></div>
+<div id="garden" hidden></div>
+<div id="pens" hidden></div>
+<div id="sleepset" hidden></div>
 <button id="look" hidden>สำรวจรอบ ๆ</button>
 <div id="trees" hidden></div>
 <div id="ground" hidden></div>
 <div id="shop" hidden></div>
-<div id="garden" hidden></div>
-<div id="pens" hidden></div>
 <div id="cook" hidden></div>
 <div id="craft" hidden></div>
 <div id="study" hidden></div>
@@ -74,6 +77,7 @@
 <button id="fs"></button>
 <button id="theme"></button>
 <button id="vib"></button>
+<button id="pace"></button>
 <button id="savecode">สร้างและคัดลอกรหัสเซฟ</button>
 <textarea id="code" aria-label="ช่องรหัสเซฟ" placeholder="วางรหัสเซฟที่นี่"></textarea>
 <button id="loadcode">โหลดเซฟจากรหัสในช่อง</button>
