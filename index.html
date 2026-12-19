@@ -4,14 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>เดินเล่นผจญภัย</title>
-<meta name="claude:search" content="เกมผจญภัยแบบฟังเสียงสำหรับคนตาบอดและผู้มีสายตาเลือนราง เลือกทางเดินไปป่า ลำธาร ถ้ำ ภูเขา ทะเล และเก็บของที่ระลึก ไม่มีแพ้ ปุ่มใหญ่ สีตัดกันชัด audio adventure game">
+<meta name="claude:search" content="เกมผจญภัยแบบฟังเสียงสำหรับคนตาบอดและผู้มีสายตาเลือนราง เลือกทางเดินไปป่า ลำธาร ถ้ำ ภูเขา ทะเล และเก็บของที่ระลึก ตายแล้วฟื้นได้ หยุดเวลาได้ ปุ่มใหญ่ สีตัดกันชัด audio adventure game">
 <link rel="stylesheet" href="style.css">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1f3a2a">
+<link rel="apple-touch-icon" href="icon-192.png">
 </head>
 <body>
 <h1>เดินเล่นผจญภัย</h1>
 <button id="clock" hidden></button>
-<p id="msg">ออกเดินทางจากบ้าน ไปฟังเสียงตามที่ต่าง ๆ หาของที่ระลึกให้ครบ 6 ชิ้น และช่วยคุณยายริมลำธาร ไม่มีแพ้ ไม่จับเวลา เลือกวิธีฟังด้านล่าง</p>
-<div id="live" aria-live="assertive" style="position:absolute;left:-9999px"></div>
+<p id="msg">ออกเดินทางจากบ้าน ไปฟังเสียงตามที่ต่าง ๆ หาของที่ระลึกให้ครบ 6 ชิ้น และช่วยคุณยายริมลำธาร ในเกมมีเวลาเดินเอง สถานะทุกตัวเริ่มที่ 0 เปอร์เซ็นต์ เปลี่ยนทีละ 10 ถ้าตัวไหนถึง 100 จะตาย ต้องกินข้าว ดื่มน้ำ และนอนพัก ถ้าอยากให้เวลาหยุดเลือกได้ที่แท็บตัวเลือก ถ้าตายจะฟื้นที่ห้องนอนและของไม่หาย เลือกวิธีฟังด้านล่าง</p>
+<div id="live" aria-live="polite" style="position:absolute;left:-9999px"></div>
+<div id="alert" role="alert" style="position:absolute;left:-9999px"></div>
 <button class="go" id="tts">เริ่ม ให้เกมพูดเอง</button>
 <button class="go" id="sr">เริ่ม ใช้โปรแกรมอ่านหน้าจอ</button>
 <div role="tabpanel" id="p0" aria-labelledby="t0" hidden>
@@ -24,11 +28,16 @@
 <button class="go p" hidden></button>
 <button class="go p" hidden></button>
 
+<div id="trip"></div>
 <button id="listen" hidden>ฟังทางข้างหน้า</button>
+<button id="next" hidden>ทำอะไรต่อดี</button>
+<button id="what" hidden>ที่นี่ทำอะไรได้บ้าง</button>
+<button id="back" hidden>กลับที่เดิม</button>
 <button id="again" hidden>ฟังอีกครั้ง</button>
 </div>
 <div role="tabpanel" id="p3" aria-labelledby="t3" hidden>
 <button id="talk" hidden>คุยกับคุณยาย</button>
+<button class="go" id="rice" hidden>กินข้าว</button>
 <button class="go" id="do" hidden></button>
 <button class="go" id="x1" hidden></button>
 <button class="go" id="x2" hidden></button>
@@ -43,6 +52,7 @@
 <div id="ground" hidden></div>
 <div id="shop" hidden></div>
 <div id="garden" hidden></div>
+<div id="pens" hidden></div>
 <div id="cook" hidden></div>
 <div id="craft" hidden></div>
 <div id="study" hidden></div>
@@ -57,6 +67,16 @@
 <div role="tabpanel" id="p2" aria-labelledby="t2" hidden>
 <button id="speed">ความเร็วการเดิน: ปกติ</button>
 <button id="daylen">ความยาววัน: ยาว</button>
+<button id="pause">เวลาในเกม: เดินปกติ</button>
+<button id="rate"></button>
+<button id="vol"></button>
+<button id="amb"></button>
+<button id="fs"></button>
+<button id="theme"></button>
+<button id="vib"></button>
+<button id="savecode">สร้างและคัดลอกรหัสเซฟ</button>
+<textarea id="code" aria-label="ช่องรหัสเซฟ" placeholder="วางรหัสเซฟที่นี่"></textarea>
+<button id="loadcode">โหลดเซฟจากรหัสในช่อง</button>
 <button id="help">วิธีเล่น</button>
 <button id="reset" hidden>เริ่มใหม่</button>
 </div>
